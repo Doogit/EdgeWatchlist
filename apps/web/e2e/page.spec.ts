@@ -23,6 +23,14 @@ test("1. CSP and referrer policy are served exactly as built", async ({ request 
   }
 });
 
+// The local server applies only the `/*` block, and keeps one value per name: anything else would go untested.
+test("1b. _headers has only the /* block, and no header twice", () => {
+  const lines = readFileSync(join(dist, "_headers"), "utf8").split(/\r?\n/).filter((l) => l.trim() && !l.trim().startsWith("#"));
+  expect(lines.filter((l) => /^\S/.test(l))).toEqual(["/*"]);
+  const names = lines.filter((l) => /^\s/.test(l)).map((l) => l.slice(0, l.indexOf(":")).trim().toLowerCase());
+  expect(names).toEqual([...readRootHeaders(dist).keys()]);
+});
+
 test("2. every request the page makes passes the route guard", async ({ page, guard, baseURL }) => {
   const reqs: string[] = [];
   page.on("request", (r) => reqs.push(r.url()));

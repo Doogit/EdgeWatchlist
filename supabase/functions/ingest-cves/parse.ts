@@ -100,10 +100,17 @@ export interface Catalog {
   // the database refuses it with 40001 if a seed changed the rows since (0024), so the write is retried. Always
   // set by catalogFromRows (a catalog_kev result without one throws); absent only in a hand-built test Catalog.
   kevRev?: string;
-  // The unverified_overrides rows (U2.16, 0026): CVE id -> the product ids whose CNA entries of that CVE are
-  // normalised with the matcher's override option. Absent means none (a hand-built test Catalog); catalogFromRows
+  // The unverified_overrides rows (U2.16, 0026; vendor id since 0031): CVE id -> the row's vendor id and the product
+  // ids whose CNA entries of that CVE are normalised with the matcher's override option, and which get an
+  // override-only entry when they have none (D-47, 2026-12-21). Absent means none (a hand-built test Catalog); catalogFromRows
   // always sets it (a catalog_kev result without "overrides" throws). catalog_kev()'s rev covers these rows too.
-  overrides?: ReadonlyMap<string, ReadonlySet<number>>;
+  overrides?: ReadonlyMap<string, CatalogOverride>;
+}
+
+/** One unverified_overrides row as parse reads it. */
+export interface CatalogOverride {
+  vendorId: number; // the vendor file the row sits in
+  productIds: ReadonlySet<number>;
 }
 
 // A CNA vendor that is one of the matcher's "no value" strings (NA) names no vendor; only the own-filer gate can
@@ -138,12 +145,19 @@ export function kevCatalogFrom(v: unknown): Pick<Catalog, "kevIds" | "kevAttribu
   });
   // Required: a result without it would drop every override with no error (U2.16).
   if (!Array.isArray(v.overrides)) return bad("no overrides list");
-  const overrides = new Map<string, ReadonlySet<number>>();
+  const overrides = new Map<string, CatalogOverride>();
   for (const r of v.overrides as unknown[]) {
-    if (!isObject(r) || typeof r.cve_id !== "string" || !Array.isArray(r.product_ids) || !r.product_ids.every((p: unknown) => typeof p === "number")) {
+    // vendor_id is required (0031): a database without it would drop the override-only entries with no error.
+    if (
+      !isObject(r) ||
+      typeof r.cve_id !== "string" ||
+      typeof r.vendor_id !== "number" ||
+      !Array.isArray(r.product_ids) ||
+      !r.product_ids.every((p: unknown) => typeof p === "number")
+    ) {
       return bad("a malformed override row");
     }
-    overrides.set(r.cve_id, new Set(r.product_ids as number[]));
+    overrides.set(r.cve_id, { vendorId: r.vendor_id, productIds: new Set(r.product_ids as number[]) });
   }
   // Required (review r4 N2): ingest sends kev_rev only when it has one, and the database checks only a batch
   // that carries it, so a result without a rev would turn the ingest check off with no error.
@@ -697,6 +711,35 @@ async function entryRow(
   };
 }
 
+// The override-only entry of a listed product with no CNA entry on the CVE (D-47, 2026-12-21). The literal rule is the one
+// normalize appends for the override option; normalize itself is not called, because with no versions it would
+// put an affected catch-all first. has_unparsed and exact_only are read from CNA rules only, and it has none.
+async function overrideOnlyEntry(vendorId: number, productId: number): Promise<EntryRow> {
+  return {
+    container: "cna",
+    vendor_raw: "",
+    product_raw: "",
+    vendor_id: vendorId,
+    product_id: productId,
+    default_status: "unknown",
+    platforms: [],
+    rules: [{ kind: "unparsed", status: "unknown", parser: OVERRIDE_PARSER, raw: {} }],
+    has_unparsed: false,
+    exact_only: false,
+    normalizer_version: NORMALIZER_VERSION,
+    // Differs per product, so adding or removing one changes ingest's "unchanged" set; no CNA text is hashed.
+    entry_sha256: await sha256(canonicalJson({ parser: OVERRIDE_PARSER, product_id: productId })),
+  };
+}
+
+/**
+ * An override-only entry (D-47, 2026-12-21): a CNA entry whose only rule is the override rule. Normalize never gives a real
+ * CNA entry that shape (an overridden entry has at least one CNA rule before the override rule).
+ */
+export function isOverrideOnly(e: { container: string; rules: readonly { parser?: string }[] }): boolean {
+  return e.container === "cna" && e.rules.length === 1 && e.rules[0].parser === OVERRIDE_PARSER;
+}
+
 const CVSS_KEYS: [string, string][] = [
   ["cvssV4_0", "4.0"],
   ["cvssV3_1", "3.1"],
@@ -1058,8 +1101,8 @@ async function parseChecked(
   const gateVendorId = owners.length === 1 ? owners[0].id : null;
   const gated = (a: Json): boolean => gateVendorId !== null && NA.has(String(a.vendor ?? "").trim().toLowerCase());
   // A catalog unverified_overrides row lists this CVE and product (U2.16, 0026).
-  const overriddenIds = catalog.overrides?.get(item.cveId);
-  const overridden = (productId: number | null): boolean => productId !== null && overriddenIds?.has(productId) === true;
+  const overrideRow = catalog.overrides?.get(item.cveId);
+  const overridden = (productId: number | null): boolean => productId !== null && overrideRow?.productIds.has(productId) === true;
   const stale: IssueRow[] = [];
   const staleIssue = (r: CatalogAttribution, why: string): void => {
     const row = issue("unmapped_product", item.cveId, r.cnaVendor, r.cnaProduct, `${STALE_ATTRIBUTION}: ${why}`);
@@ -1159,6 +1202,15 @@ async function parseChecked(
       }
     }
     entries.push(row);
+  }
+
+  // Override reach (rule 6, D-47 2026-12-21): when some CNA entry built above (a vendor match, the gate or
+  // an attributed copy) carries the row's vendor id, each listed product with no CNA entry on the CVE gets one
+  // override-only entry. Built here, never through normalize, so it holds only the override rule: every version is
+  // unverified and every safe-version train unparsed. It copies no CNA string and hashes no CNA text.
+  if (overrideRow !== undefined && entries.some((e) => e.container === "cna" && e.vendor_id === overrideRow.vendorId)) {
+    const listed = [...overrideRow.productIds].filter((p) => !entries.some((e) => e.container === "cna" && e.product_id === p));
+    for (const p of listed) entries.push(await overrideOnlyEntry(overrideRow.vendorId, p));
   }
 
   // Kept ADP entries are stored as notes only: no vendor or product match, no issues.
