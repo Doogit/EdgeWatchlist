@@ -2,6 +2,7 @@ import { show } from "../../../display/src/cell.ts";
 import type { Dirs } from "../main.ts";
 import { eolLabel, eolRow } from "../eol.ts";
 import { loadLocalFile } from "../local-data.ts";
+import { readCatalog } from "../resolve.ts";
 import { diskStore, type Store } from "../sync.ts";
 
 // U4.8: prints the published safe-version table (ARCHITECTURE 4.2) from the synced local copy.
@@ -77,21 +78,18 @@ function windowsDiffer(rows: Row[], top: unknown): boolean {
   return rows.some((r) => windowText((r as { coverage?: unknown }).coverage) !== want);
 }
 
-// The catalog's product slugs (unique across vendors), or null when the catalog cannot be used. The published
-// catalog holds no retired product.
-async function catalogProducts(store: Store, now: () => Date): Promise<string[] | null> {
-  const r = await loadLocalFile(store, "catalog", now);
-  if (!r.ok || !Array.isArray(r.data.vendors)) return null;
-  const slugs = r.data.vendors.flatMap((v) => (Array.isArray(v?.products) ? v.products.map((p: { slug?: unknown } | null) => p?.slug) : [null]));
-  return slugs.every((s): s is string => typeof s === "string") ? slugs.sort() : null;
-}
-
-// A product the table leaves out is named, so its absence is not read as an answer (rule 2).
-function noRowLines(products: string[] | null, rows: Row[]): string[] {
-  if (products === null) return ["Products with no row cannot be named: the local catalog could not be read; run `edge-watchlist sync`."];
-  const inTable = new Set(rows.map((r) => r.product));
-  const missing = products.filter((p) => !inTable.has(p));
-  return missing.length === 0 ? [] : [`Products with no row (unknown, never clear): ${missing.map(show).join(", ")}`];
+// A catalog product the table leaves out is named, so its absence is not read as an answer (rule 2). The published
+// catalog holds no retired product. No catalog fault may cost the user the table.
+async function noRowLines(store: Store, now: () => Date, rows: Row[]): Promise<string[]> {
+  const cannot = (why: string) => [`Products with no row cannot be named: ${why}`];
+  const r = await loadLocalFile(store, "catalog", now).catch(() => null);
+  if (r === null) return cannot("the local catalog file could not be read; run `edge-watchlist sync`");
+  if (!r.ok) return cannot(r.reason);
+  const products = (readCatalog(r.data) ?? []).flatMap((v) => v.products.map((p) => p.slug));
+  if (products.length === 0) return cannot("the local catalog is malformed; run `edge-watchlist sync`");
+  const inTable = new Set(rows.map((row) => row.product));
+  const missing = [...new Set(products)].filter((p) => !inTable.has(p)).sort();
+  return missing.length === 0 ? [] : [`Products with no row (unknown, never clear): ${missing.join(", ")}`];
 }
 
 export async function safeVersions(
@@ -155,9 +153,9 @@ export async function safeVersions(
     "  no_data_in_window: no CVE in the window gives an affected or unknown range or a fix in this train (cves may still count CVEs that name it); not a claim that it is clear",
     "  pattern_not_set: the product has no version pattern yet",
     "  unknown: a status this CLI does not know, or a train listed more than once",
-    "End of life: the vendor's published date for the train's software, not the hardware; stale means not re-checked in 12 months",
+    "End of life: from the vendor's published dates for the train's software, not the hardware; unknown (stale) means not re-checked in the last 12 months",
     "A train with no row is unknown, never clear.",
-    ...noRowLines(await catalogProducts(store, now), rows),
+    ...(await noRowLines(store, now, rows)),
   ];
   return { exitCode: 0, out, err: [] };
 }
