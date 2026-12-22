@@ -113,9 +113,10 @@ const exact = (m: ClearingMove) => JSON.stringify([m.vendor, m.cve, m.product, m
 // The slow diff starts from another baseline than the ack's, so it can find the same cleared item at another version or
 // from another verdict: an acked item is matched without them. A pattern move is one per version, so it keeps its version.
 // A safe-version move keeps `to`, the safe version that was approved. An older baseline can show an acked item under
-// another kind or spelling; it is then counted again, which fails loudly and takes a second ack.
+// another kind of move, and an approved safe version can be raised later; either is then counted again, which fails
+// loudly and takes a second ack.
 // Residual: a verdict move lists only the first version that clears, so more versions of an acked item that clear later
-// are not counted in the slow drop while the ack is active. The sudden drop still counts them.
+// are not counted in the slow drop while the ack is active. The sudden drop counts them once the acked state is accepted.
 const item = (m: ClearingMove) => {
   const approved = m.kind === "pattern-clear" ? m.version : m.kind.startsWith("lowest-clear-") ? m.to : undefined;
   return JSON.stringify([m.vendor, m.cve, m.product, m.kind, m.train ?? "", approved ?? ""]);
