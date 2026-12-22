@@ -399,7 +399,8 @@ export const RULES: Rule[] = [
   issueRule("invalid-signals", "invalid_signal_over_24h", "invalid_signal", true),
   // Resolved by a pull-in; 0027 leaves out a CVE with a later fetch outcome (stored or invalid) or that is stored in scope. FAIL, ackable.
   issueRule("record-fetch-failures", "record_fetch_failed_over_24h", "record_fetch_failed"),
-  // A kind ops.refresh_status() does not name: it is behind the schema, so this is never ackable.
+  // A kind ops.refresh_status() does not name: it is behind the schema, or the kind is override_no_effect (0032),
+  // left unnamed on purpose and resolved when the row takes effect or is removed. Never ackable.
   {
     id: "other-issues",
     skip: fieldSkip("other_issues_over_24h", 4),
@@ -407,7 +408,7 @@ export const RULES: Rule[] = [
       const n = s.other_issues_over_24h;
       if (n === undefined) return "count of issues of other kinds not reported";
       if (n === 0) return null;
-      return `${n} open issue${n === 1 ? "" : "s"} of another kind older than 24 hours; ops.refresh_status() does not name the kind`;
+      return `${n} open issue${n === 1 ? "" : "s"} of another kind older than 24 hours; ops.refresh_status() does not name the kind (for override_no_effect see "Override rows with no effect" in docs/ops/unmapped-report.md)`;
     },
   },
   // U7.10: database plus WAL against the provisioned disk. Other system files are not counted. Warns from 70%, fails
