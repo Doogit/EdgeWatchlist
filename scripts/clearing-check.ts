@@ -1,6 +1,6 @@
-// U7.3g: the clearing-move step of the ops check. It reads the live published files as the CLI does (sync.ts), compares
-// them with the states kept in one directory (the workflow restores it from the Actions cache and saves it after), and
-// returns the lines clearing-run.ts reports. What fails, and what an ack covers, is decided in clearing-series.ts.
+// U7.3g: counts clearing moves over published files. It reads the live published files as the CLI does (sync.ts), compares
+// them with the states kept in one directory (the caller keeps it between runs), and returns the lines to report. What
+// fails, and what an ack covers, is decided in clearing-series.ts.
 //
 //   <dir>/series.json          the series, written last
 //   <dir>/index/<sha256>.json  the verified local index of each state in the series
@@ -16,11 +16,11 @@ import { LOCAL_INDEX, type LocalIndex, memoryStore, readLocalIndex, type Store, 
 import { type CatalogProductMeta, type DiffLimits, type DiffResult, type DiffState, type DiffVendor, diffStates, type VersionExamples } from "./clearing-moves.ts";
 import { applyRun, BASELINE_RULE, baselineProblem, baselines, CLEARING_RULE, type ClearingAck, type Outcome, parseSeries, type Series, startSeries } from "./clearing-series.ts";
 
-// Panel decision, 2026-12-21. A run makes two diffs, so the step timeout is above twice maxMs, and the heap is above
-// maxRssBytes: inside a diff a cap ends the run, and fails it. The caps are not checked while the files are parsed, so
-// there very large live files can still end the process (out of heap); the workflow records that as clearing-moves.
+// Panel decision, 2026-12-21. A run makes two diffs, so the caller's timeout must be above twice maxMs, and its heap
+// above maxRssBytes: then inside a diff a cap ends the run, and fails it. The caps are not checked while the files are
+// parsed, so very large live files can still end the process there (out of heap). Run it in its own process.
 export const CLEARING_LIMITS: DiffLimits = { maxMs: 600_000, maxRssBytes: 2 * 1024 ** 3 };
-// All downloads together, also below the step timeout: no request starts after it, and one takes at most REQUEST_MS.
+// All downloads together, for the same timeout: no request starts after it, and one takes at most REQUEST_MS.
 const DOWNLOAD_MS = 4 * 60_000;
 const REQUEST_MS = 30_000;
 
