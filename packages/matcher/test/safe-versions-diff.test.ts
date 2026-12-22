@@ -299,14 +299,18 @@ test("(+) SVD-Q: generated clean tables with qualified unaffected rules give row
 });
 
 // The other half of the 1894 drop: on a default-unknown entry the baseline clears the fix through the qualified rule
-// and src/ gives not_listed, so a row may move from clear_from to no_fix, and only so.
-test("(+) SVD-Q2: qualified unaffected rules on default-unknown entries move rows only from clear_from to no_fix, and reach the 1894 drop", () => {
+// and src/ gives not_listed. The rows that move from clear_from to no_fix are SVD-1b's D-21 moves; the added rules
+// themselves leave a row's status and version in src/ as they were, or move it to unparsed with no version (more rules
+// to check, or a product over the work budget).
+test("(+) SVD-Q2: qualified unaffected rules on default-unknown entries only keep a row or move it to unparsed, and reach the 1894 drop", () => {
   let reached = 0;
+  let kept = 0;
   for (const seed of SEEDS) {
     const r = prng(seed + 100);
     const add = prng(seed + 600);
     for (let i = 0; i < INPUTS_PER_SEED; i++) {
       const inp = genInput(r, true);
+      const without = buildNew(inp);
       for (const e of inp.cves.flatMap((c) => c.entries)) {
         if (e.defaultStatus !== "unknown" || e.platforms || !e.rules.every((x) => x.kind === "range" && x.status === "affected" && x.hiInclusive === false && typeof x.lo === "string")) continue;
         const fix = pick(add, e.rules).hi as string;
@@ -316,10 +320,20 @@ test("(+) SVD-Q2: qualified unaffected rules on default-unknown entries move row
         const [o, n] = [evalOld([e], installed), evalNew([e], installed)];
         if (o.rule === q && o.status === "not_affected" && n.status === "not_listed") reached++;
       }
+      const rows = buildNew(inp);
+      assert.equal(rows.length, without.length, `SVD-Q2 seed ${seed} input ${i}: row count`);
+      for (const [k, x] of rows.entries()) {
+        const w = without[k];
+        const unparsed = x.status === "unparsed";
+        const want = unparsed ? [w.train, "unparsed", null, null] : [w.train, w.status, w.lowest_clear, w.lowest_clear_kind];
+        assert.deepEqual([x.train, x.status, x.lowest_clear, x.lowest_clear_kind], want, `SVD-Q2 seed ${seed} input ${i}: train ${x.train}`);
+        if (!unparsed) kept++;
+      }
       same(inp, `SVD-Q2 seed ${seed} input ${i}`, "any-to-no_fix");
     }
   }
   assert.ok(reached > 50, `only ${reached} qualified unaffected rules reach the 1894 drop`);
+  assert.ok(kept > 500, `only ${kept} rows keep a status other than unparsed`);
 });
 
 test("(+) SVD-1b: generated clean tables with default-unknown entries move rows only from clear_from to no_fix, and some do", () => {

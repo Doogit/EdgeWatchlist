@@ -183,7 +183,8 @@ test("U3.7 the hostile record's vendor file validates against every vendor 1.x s
 
 // Field walk (CLAUDE.md, writer-against-schema): every key the publisher writes in a file is named in the `properties`
 // of the schema for the minor its `schema_version` declares, following $ref, allOf, items and nested objects.
-// Validation alone cannot show it, because 1.x schemas allow unknown fields (D-47).
+// Validation alone cannot show it, because 1.x schemas allow unknown fields (D-47). The walk stops at an object schema
+// that names no `properties`; the one such place is `adp_notes[].rules[]` in the vendor and vendor-part schemas.
 type Schema = { $ref?: string; allOf?: Schema[]; properties?: Record<string, Schema>; items?: Schema; definitions?: Record<string, Schema> };
 function propertiesOf(schema: Schema, root: Schema): Record<string, Schema> | undefined {
   const s = schema.$ref ? (root.definitions?.[schema.$ref.replace("#/definitions/", "")] ?? {}) : schema;
