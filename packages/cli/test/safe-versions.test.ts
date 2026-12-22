@@ -12,17 +12,18 @@ const fresh = () => new Date(INGEST_AT + HOUR);
 // The table lines: header and notes are skipped by taking the lines that start with a product.
 const cells = (line: string) => line.trim().split(/\s{2,}/);
 
-async function storeWith(rows: Json[]) {
-  const sv = { ...sample.safeVersions(), rows };
-  const bytes = encode(sv);
+const storeWith = (rows: Json[]) => storeWithFile("safe-versions", { ...sample.safeVersions(), rows });
+
+async function storeWithFile(kind: string, body: Json) {
+  const bytes = encode(body);
   const hex = [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map((b) => b.toString(16).padStart(2, "0")).join("");
   const store = await syncedStore((idx) => {
-    const e = idx.files.find((f: { kind: string }) => f.kind === "safe-versions");
+    const e = idx.files.find((f: { kind: string }) => f.kind === kind);
     e.sha256 = hex;
     e.bytes = bytes.byteLength;
-    e.path = `v1/safe-versions.${hex.slice(0, 16)}.json`;
+    e.path = `v1/${kind}.${hex.slice(0, 16)}.json`;
   });
-  store.write(`v1/safe-versions.${hex.slice(0, 16)}.json`, bytes);
+  store.write(`v1/${kind}.${hex.slice(0, 16)}.json`, bytes);
   return store;
 }
 
@@ -36,6 +37,7 @@ Deno.test("U4.8 (+): the printed rows equal the fixture's rows", async () => {
     row.lowest_clear_kind === "later_than" ? `after ${row.lowest_clear}` : (row.lowest_clear ?? "-"),
     row.lowest_clear_kind ?? "-",
     row.status,
+    "unknown", // a 1.0 row has no end-of-life field
   ]);
   const got = r.out.map(cells).filter((c) => want.some((w: string[]) => w[0] === c[0] && w[1] === c[1]));
   assert.deepEqual(got, want);
@@ -290,6 +292,116 @@ Deno.test("U4.8 (-): a very long data string is clipped", async () => {
   const row = { ...sample.safeVersions().rows[1], product: "p".repeat(5000) };
   const r = await safeVersions(await storeWith([row]), fresh);
   assert.ok(!r.out.join("\n").includes("p".repeat(201)));
+});
+
+// The end-of-life column (D-67), the last cell of a row. fresh() is 2026-12-02.
+const eolOf = async (eol: unknown): Promise<string> => {
+  const row = { ...sample.safeVersions().rows[1], ...(eol === undefined ? {} : { eol }) };
+  const r = await safeVersions(await storeWith([row]), fresh);
+  assert.equal(r.exitCode, 0);
+  const line = r.out.find((l) => l.startsWith("fortios"));
+  assert.ok(line);
+  return cells(line)[5];
+};
+
+Deno.test("D-67 (+): each row ends with the train's end-of-life status", async () => {
+  const row = { source_url: null, as_of: "2026-12-01" };
+  assert.equal(await eolOf({ ...row, status: "end_of_life", eol_date: "2021-09-30" }), "end of life");
+  assert.equal(await eolOf({ ...row, status: "supported", eol_date: null }), "supported");
+  assert.equal(await eolOf({ ...row, status: "supported", eol_date: "2026-12-02" }), "end of life", "the date has come");
+  const r = await safeVersions(await syncedStore(), fresh);
+  assert.ok(r.out.some((l) => /^product .*end of life$/.test(l)), "the column has a heading");
+});
+
+Deno.test("D-67 (-): a missing, malformed, unrecognised or stale end-of-life value never reads as supported", async () => {
+  const ok = { status: "supported", eol_date: null, source_url: null, as_of: "2026-12-01" };
+  assert.equal(await eolOf(undefined), "unknown", "a 1.0 file has no eol");
+  assert.equal(await eolOf({ ...ok, as_of: "2025-11-01" }), "unknown (stale)");
+  for (const bad of [null, 1, "supported", [ok], {}, { ...ok, as_of: 5 }, { ...ok, eol_date: 7 }, { status: "supported", as_of: ok.as_of }]) {
+    assert.equal(await eolOf(bad), "unknown", JSON.stringify(bad));
+  }
+  assert.equal(await eolOf({ ...ok, status: "\u001b[31msupported" }), "unknown", "fetched text is not echoed");
+});
+
+Deno.test("D-67 (-): a train listed twice shows an unknown end-of-life status", async () => {
+  const row = { ...sample.safeVersions().rows[1], eol: { status: "supported", eol_date: null, source_url: null, as_of: "2026-12-01" } };
+  const r = await safeVersions(await storeWith([row, row]), fresh);
+  const lines = r.out.filter((l) => l.startsWith("fortios"));
+  assert.equal(lines.length, 2);
+  for (const l of lines) assert.deepEqual(cells(l).slice(4), ["unknown", "unknown"]);
+});
+
+const NO_ROW = "Products with no row (unknown, never clear): ";
+const noRowLine = (out: string[]) => out.find((l) => l.startsWith(NO_ROW))?.slice(NO_ROW.length);
+
+Deno.test("rule 2 (+): every catalog product with no row in the table is named as unknown", async () => {
+  const slugs = sample.catalog().vendors.flatMap((v: Json) => v.products.map((p: Json) => p.slug)) as string[];
+  const inTable = new Set(sample.safeVersions().rows.map((r: Json) => r.product));
+  const want = slugs.filter((s) => !inTable.has(s)).sort();
+  assert.ok(want.length > 0 && want.length < slugs.length, "the samples hold both kinds");
+  assert.equal(noRowLine((await safeVersions(await syncedStore(), fresh)).out), want.join(", "));
+  assert.equal(noRowLine((await safeVersions(await storeWith([]), fresh)).out), [...slugs].sort().join(", "), "an empty table names all");
+  const full = slugs.map((product) => ({ ...sample.safeVersions().rows[1], product }));
+  assert.equal(noRowLine((await safeVersions(await storeWith(full), fresh)).out), undefined, "nothing to name");
+});
+
+Deno.test("rule 2 (-): with no usable catalog the table still prints and says the missing products cannot be named", async () => {
+  const store = await syncedStore((i) => {
+    i.files = i.files.filter((f: { kind: string }) => f.kind !== "catalog");
+  });
+  const r = await safeVersions(store, fresh);
+  assert.equal(r.exitCode, 0);
+  assert.ok(r.out.some((l) => l.startsWith("fortios")));
+  assert.equal(noRowLine(r.out), undefined);
+  assert.match(cannotName(r.out), /not in the local data; run `edge-watchlist sync`$/);
+});
+
+const cannotName = (out: string[]) => out.find((l) => l.startsWith("Products with no row cannot be named: ")) ?? "";
+
+Deno.test("rule 2 (-): a catalog file that cannot be opened does not cost the user the table", async () => {
+  const store = await syncedStore();
+  const read = store.read;
+  store.read = (name) => {
+    if (name.includes("catalog.")) throw new Deno.errors.PermissionDenied("os text C:/Users/someone");
+    return read.call(store, name);
+  };
+  const r = await safeVersions(store, fresh);
+  assert.equal(r.exitCode, 0);
+  assert.ok(r.out.some((l) => l.startsWith("fortios")));
+  assert.match(cannotName(r.out), /could not be read/);
+  assert.ok(!r.out.join("\n").includes("os text"), "the system's text is not printed");
+});
+
+Deno.test("rule 2 (-): a malformed catalog says the missing products cannot be named, and prints none of its text", async () => {
+  const product = (change: Json) => {
+    const c = sample.catalog();
+    c.vendors[0].products[0] = change === null ? null : { ...c.vendors[0].products[0], ...change };
+    return c;
+  };
+  const cases: [string, Json][] = [
+    ["vendors not a list", { ...sample.catalog(), vendors: {} }],
+    ["no vendors", { ...sample.catalog(), vendors: [] }],
+    ["null vendor", { ...sample.catalog(), vendors: [...sample.catalog().vendors, null] }],
+    ["no products list", { ...sample.catalog(), vendors: [{ ...sample.catalog().vendors[0], products: undefined }] }],
+    ["null product", product(null)],
+    ["numeric slug", product({ slug: 7 })],
+    ["empty slug", product({ slug: "" })],
+    ["slug with control characters", product({ slug: "\u001b[31mzz\n" })],
+  ];
+  for (const [name, catalog] of cases) {
+    const r = await safeVersions(await storeWithFile("catalog", catalog), fresh);
+    assert.equal(r.exitCode, 0, name);
+    assert.ok(r.out.some((l) => l.startsWith("fortios")), name);
+    assert.equal(noRowLine(r.out), undefined, name);
+    assert.match(cannotName(r.out), /malformed/, name);
+    assert.ok(!r.out.join("\n").includes("zz"), name);
+  }
+});
+
+Deno.test("rule 2 (-): a catalog from a newer format says to update the CLI, not to sync", async () => {
+  const r = await safeVersions(await storeWithFile("catalog", { ...sample.catalog(), schema_version: "2.0" }), fresh);
+  assert.equal(r.exitCode, 0);
+  assert.match(cannotName(r.out), /update the CLI$/);
 });
 
 Deno.test("U4.8: run refuses an argument before any file access, and with no data exits 2", async () => {

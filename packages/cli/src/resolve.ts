@@ -75,7 +75,7 @@ function readAlias(a: unknown): Alias | null {
 }
 
 /** Shape check without Ajv. Null means the catalog is not usable, so no row may resolve against it. */
-function readCatalog(c: unknown): Vendor[] | null {
+export function readCatalog(c: unknown): Vendor[] | null {
   if (!isObj(c) || !list(c.vendors, MAX_VENDORS)) return null;
   const out: Vendor[] = [];
   const vendorSlugs = new Set<string>();

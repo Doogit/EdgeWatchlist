@@ -165,6 +165,11 @@ test("q13 (+) a quote block can be scrolled by keyboard and has a name", async (
   assert.match(block(html, "workarounds") ?? "", /<blockquote[^>]*tabindex="0"[^>]*aria-label="Vendor workaround text"|<blockquote[^>]*aria-label="Vendor workaround text"[^>]*tabindex="0"/);
 });
 
+test("q15 (+) a tab in a quote shows as 4 spaces, not as an escape", async () => {
+  const html = await render(textsOf(entry({ workarounds: ["config\n\tset x"], solutions: ["a\tb"], configurations: ["c\td"] })));
+  for (const [n, want] of [["workarounds", "config\n    set x"], ["solutions", "a    b"], ["configurations", "c    d"]] as const) assert.ok((block(html, n) ?? "").includes(`>${want}<`), n);
+});
+
 test("q11 (-) an unknown ID shows no quote blocks", async () => {
   assert.ok(block(await render(textsOf(entry({ workarounds: ["w"] }))), "workarounds"), "control: a found CVE shows its block");
   const html = await renderCve(corpusSync([ID], { texts: textsOf(entry({ id: "CVE-2030-0001", workarounds: ["w"] })) } as never), "/cve/CVE-2030-0001");

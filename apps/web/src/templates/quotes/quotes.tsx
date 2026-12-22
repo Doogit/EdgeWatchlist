@@ -1,9 +1,9 @@
-// U6.10: the vendor's workaround, solution and configuration texts from the published texts file, quoted verbatim.
-// They are fetched free text (rule 5): each item is one React text node with control, bidi and invisible
-// characters escaped visibly (escapeVisible, as vendor-text.tsx does), never markup, markdown or a link. Nothing
+// U6.10: the vendor's workaround, solution and configuration texts from the published texts file, quoted verbatim
+// (a tab shows as 4 spaces). They are fetched free text (rule 5): each item is one React text node with control, bidi
+// and invisible characters escaped visibly (escapeBlock, as vendor-text.tsx does), never markup, markdown or a link. Nothing
 // reads a version, command or URL out of a quote, and a quote is passed to nothing but this rendering, so it never
 // changes a verdict, fix line or priority. A list that is not an array of strings shows "not available" in its own block.
-import { escapeVisible } from "../escape.ts";
+import { escapeBlock } from "../escape.ts";
 import { AdvisoryLink } from "../links.tsx";
 
 const MAX_ITEMS = 10;
@@ -27,12 +27,6 @@ export function quotesInput(entry: Obj): QuotesInput {
   const truncated = new Set<Field>(entry.truncated === true ? (namedOk ? FIELDS.filter((f) => named.includes(f)) : FIELDS) : []);
   return { lists: { workarounds: list("workarounds"), solutions: list("solutions"), configurations: list("configurations") }, truncated };
 }
-
-const shown = (s: string) =>
-  s
-    .split(/\r\n|\r|\n/)
-    .map((l) => escapeVisible(l, LINE_MAX))
-    .join("\n");
 
 const LABEL: Record<Field, { heading: string; note: string }> = {
   workarounds: { heading: "Vendor workaround text", note: "mitigates, does not fix" },
@@ -60,7 +54,7 @@ function Block({ field, items, cut, id, cve }: { field: Field; items: string[] |
         // biome-ignore lint/suspicious/noArrayIndexKey: items have no identity of their own and never reorder
         // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable region must be focusable so keyboard users can scroll it
         <blockquote key={i} tabIndex={0} aria-label={heading} style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", overflow: "auto", maxHeight: "20em" }}>
-          {shown(q)}
+          {escapeBlock(q, LINE_MAX)}
         </blockquote>
       ))}
       {cut && (
