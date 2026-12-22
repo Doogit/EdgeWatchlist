@@ -41,8 +41,8 @@ export type CheckDevice = {
   /**
    * Never fetched text, but not always free of input text: a reason from a CSV row (csv-spec section 9)
    * or from resolve can name the client or device or quote the CSV vendor and product (for example
-   * `conflicting_duplicate`, `vendor_product_unknown`). U4.7's agent mode prints a fixed text by `code`
-   * and aliases names, and never prints this field as it is.
+   * `conflicting_duplicate`, `vendor_product_unknown`). Agent mode (U4.12, deferred past v1) must print a fixed text by
+   * `code`, alias names, and never print this field as it is.
    */
   reason: string | null;
   /** The CSV row that failed validation, with its column and other lines; null for every other device. */

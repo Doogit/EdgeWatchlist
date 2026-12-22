@@ -325,7 +325,7 @@ Deno.test("U4.7 (+): one device's rows are ordered by priority, then by CVE id",
     at("CVE-2026-0005", "act"),
   ];
   const files = await buildClientFiles({ ...res, devices: [d] }, await header());
-  const rows = (files[0]?.json as Json).rows as Json[];
+  const rows = files.flatMap((f) => (f.json as Json).rows as Json[]);
   assert.deepEqual(rows.map((r) => r.cve.slice(-1)), ["5", "6", "4", "3", "2", "1"]);
 });
 
