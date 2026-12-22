@@ -1,7 +1,7 @@
 // U6.6a / U4.21: the guard's own checks.
 import { test as plain } from "@playwright/test";
 import type { FullConfig, FullResult, Suite } from "@playwright/test/reporter";
-import { CANARY, DATA_PREFIX, clearHiddenChannels, expect, hiddenChannels, test, violation } from "./guard.ts";
+import { CANARY, DATA_PREFIX, clearHiddenChannels, expect, hiddenChannels, requestViolation, test, violation } from "./guard.ts";
 import NoSkips from "./no-skips.ts";
 
 const origin = "http://127.0.0.1:4391";
@@ -61,6 +61,26 @@ plain("violation passes ordinary requests, and words the canary shares", () => {
   const headers = { accept: "text/html,*/*;q=0.8", "accept-language": "en-US,en;q=0.9", "sec-ch-ua": '"Chromium";v="149", "Not)A;Brand";v="24"', "user-agent": "Mozilla/5.0 (X11; Linux x86_64)" };
   for (const q of ["", "?utm_source=a&page=2", "?canary=1&inventory=2&marker=3", "?q=100%", `?q=${CANARY.slice(0, -1)}`]) expect(flagged(q, null, headers), q).toBeNull();
   expect(flagged("", '{"canary":"inventory","marker":[1,null,true]}', headers)).toBeNull();
+});
+
+plain("a request whose page closed before its full headers were read is still checked", async () => {
+  const closed = (over: { method?: string; url?: string; body?: string; headers?: Record<string, string> }) =>
+    requestViolation(
+      {
+        method: () => over.method ?? "GET",
+        url: () => over.url ?? `${origin}/`,
+        postData: () => over.body ?? null,
+        headers: () => over.headers ?? {},
+        allHeaders: () => Promise.reject(new Error("request.allHeaders: Target page, context or browser has been closed")),
+      },
+      origin,
+    );
+  expect(await closed({})).toBeNull();
+  expect(await closed({ method: "POST" })).toContain("not a GET");
+  expect(await closed({ url: "https://other.example.com/" })).toContain("is not the page origin");
+  expect(await closed({ url: `${origin}/?q=${CANARY}` })).toContain("canary");
+  expect(await closed({ body: CANARY })).toContain("canary");
+  expect(await closed({ headers: { "x-inv": CANARY } })).toContain("canary");
 });
 
 // These two must fail in the guard fixture, after the test body: test.fail() turns a pass into a failure.

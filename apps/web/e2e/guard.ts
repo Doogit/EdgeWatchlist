@@ -8,7 +8,7 @@
 // Same-origin /data/ requests are answered from a local fixture and never leave the machine. Any other request
 // is aborted and fails the test. U6.6b puts CANARY in the sample inventory it types into the page.
 import { readFileSync } from "node:fs";
-import { type ConsoleMessage, test as base, expect } from "@playwright/test";
+import { type ConsoleMessage, type Request, test as base, expect } from "@playwright/test";
 import { DATA_PREFIX } from "./dataset.ts";
 
 export const CANARY = "CANARY-9f3a7c1e-inventory-marker";
@@ -104,6 +104,17 @@ export function violation(
   return null;
 }
 
+type Req = Pick<Request, "method" | "url" | "postData" | "headers" | "allHeaders">;
+
+/**
+ * violation() for a Playwright request. allHeaders() is used because headers() leaves out Cookie and other security
+ * headers. It rejects when the page or context closes first: the request is then checked with headers().
+ */
+export async function requestViolation(r: Req, pageOrigin: string): Promise<string | null> {
+  const headers = await r.allHeaders().catch(() => r.headers());
+  return violation(r.method(), r.url(), r.postData(), pageOrigin, headers);
+}
+
 /** Channels that skip routing: link hints to a foreign origin, and any RTCPeerConnection built in the page. */
 export async function hiddenChannels(page: import("@playwright/test").Page): Promise<string[]> {
   return page.evaluate(() => {
@@ -147,14 +158,12 @@ export const test = base.extend<Fixtures>({
       const pageOrigin = new URL(baseURL).origin;
       const seen: string[] = [];
       // The raw event is checked too, in case Chromium drops a request before routing it.
-      // allHeaders() is used because headers() leaves out Cookie and other security headers.
       // The listener's promises are awaited before the final assertion, so a late push is not lost.
       const pending: Promise<void>[] = [];
       context.on("request", (r) => {
         if (r.url().startsWith("data:") || r.url().startsWith("blob:")) return;
         pending.push(
-          r.allHeaders().then((h) => {
-            const v = violation(r.method(), r.url(), r.postData(), pageOrigin, h);
+          requestViolation(r, pageOrigin).then((v) => {
             if (v) seen.push(v);
           }),
         );
@@ -216,7 +225,7 @@ export const test = base.extend<Fixtures>({
       });
       await context.route("**/*", async (route) => {
         const r = route.request();
-        const v = violation(r.method(), r.url(), r.postData(), pageOrigin, await r.allHeaders());
+        const v = await requestViolation(r, pageOrigin);
         if (v) {
           seen.push(v);
           return route.abort("blockedbyclient");
