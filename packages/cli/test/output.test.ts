@@ -310,6 +310,25 @@ Deno.test("U4.7 (+) ARCHITECTURE 4.3: rows hold only affected and unverified ite
   for (const r of rows) assert.ok(Array.isArray(r.priority_reasons));
 });
 
+Deno.test("U4.7 (+): one device's rows are ordered by priority, then by CVE id", async () => {
+  const res = await result(HAPPY_ROWS);
+  const d = res.devices.find((x) => x.items.some((i) => i.verdict === "affected"));
+  const item = d?.items.find((i) => i.verdict === "affected");
+  assert.ok(d && item?.priority);
+  const at = (cve: string, level: string) => ({ ...item, cve, priority: { ...item.priority, level } }) as typeof item;
+  d.items = [
+    at("CVE-2026-0001", "unknown"),
+    at("CVE-2026-0002", "check"),
+    at("CVE-2026-0003", "track"),
+    at("CVE-2026-0004", "schedule"),
+    at("CVE-2026-0006", "act"),
+    at("CVE-2026-0005", "act"),
+  ];
+  const files = await buildClientFiles({ ...res, devices: [d] }, await header());
+  const rows = files.flatMap((f) => (f.json as Json).rows as Json[]);
+  assert.deepEqual(rows.map((r) => r.cve.slice(-1)), ["5", "6", "4", "3", "2", "1"]);
+});
+
 Deno.test("U4.7 (+) D-21: every device carries counts for all four verdicts, not_listed included", async () => {
   const files = await filesOf(HAPPY_ROWS);
   const devices = files.flatMap((f) => (f.json as Json).devices as Json[]);
