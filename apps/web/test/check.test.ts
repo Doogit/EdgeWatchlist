@@ -460,7 +460,7 @@ test("a sync that passes its overall deadline ends in an error state and aborts 
   assert.ok(seen.length > 0 && seen.every((s) => s.aborted), "the request in flight is aborted");
 });
 
-test("the Fixed in cell names a fixed version only for an exclusive bound; an inclusive bound says how far the record lists", async () => {
+test("the Fixed version cell names a fixed version only for an exclusive bound; an inclusive bound says how far the record lists", async () => {
   const { Results } = await import("../src/check-page.tsx");
   const cell = (fix: CheckItem["fix"]) => {
     const counts = { affected: 1, unverified: 0, not_listed: 0, not_affected: 0 };
