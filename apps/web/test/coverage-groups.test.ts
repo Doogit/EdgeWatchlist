@@ -48,5 +48,5 @@ test("the Method section makes no dated claim about the present catalog and sepa
   const section = /<section\b[^>]*\bid="method"[^>]*>([\s\S]*?)<\/section>/.exec(render({}))?.[1] ?? "";
   assert.doesNotMatch(section, /As of \d{4}-\d{2}-\d{2}|catalog has no/);
   assert.ok(section.includes("so it can show other results for these records, including unverified."));
-  assert.ok(section.includes("The pilot&#x27;s &quot;0 apply&quot; is the pilot&#x27;s result, not what today&#x27;s checker says."));
+  assert.ok(section.includes("The pilot&#x27;s &quot;0 apply&quot; is the pilot&#x27;s result; today&#x27;s checker may not say the same."));
 });

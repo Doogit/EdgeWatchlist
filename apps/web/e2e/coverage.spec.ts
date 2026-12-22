@@ -13,6 +13,8 @@ test("at 320 px every left-out group opens and the page does not scroll sideways
     await group.locator("summary").click();
     await expect(group.locator("li").first()).toBeVisible();
   }
+  // The sample's names are short; a published name can be one long word.
+  await groups.first().locator("li").first().evaluate((li) => li.append("x".repeat(150)));
   const [scroll, client] = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
   expect(scroll).toBeLessThanOrEqual(client);
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);

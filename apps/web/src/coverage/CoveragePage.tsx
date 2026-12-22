@@ -131,7 +131,7 @@ export function CoveragePage({ data }: { data: CoverageData }) {
           </ul>
           <p>
             Today's checker uses the current matcher and catalog, which can differ, so it can show other results for these
-            records, including unverified. The pilot's "0 apply" is the pilot's result, not what today's checker says.
+            records, including unverified. The pilot's "0 apply" is the pilot's result; today's checker may not say the same.
           </p>
         </section>
 
