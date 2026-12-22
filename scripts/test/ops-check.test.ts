@@ -697,6 +697,9 @@ test("sanitize removes control and escape characters, newlines included, and cap
   assert.ok(s.length <= MAX_EXCERPT, `length ${s.length}`);
   assert.ok(s.startsWith("a"), "keeps printable text");
   assert.equal(sanitize("short", 10), "short");
+  // The runner takes the old command form "##[name]" anywhere in a line.
+  assert.equal(sanitize("a ##[stop-commands]x ###[error]y"), "a # #[stop-commands]x ## #[error]y");
+  assert.equal(sanitize("# ## #1 [x]"), "# ## #1 [x]");
 });
 
 // ----------------------------------------------------------------- runOpsCheck
