@@ -467,7 +467,7 @@ test("the Fixed in cell names a fixed version only for an exclusive bound; an in
     const items: CheckItem[] = [{ cve: "CVE-2025-62675", verdict: "affected", reason: "r", note: null, code: null, fix }];
     const row = { vendor: "Fortinet", product: "FortiOS", version: "7.4.3" };
     const device: CheckDevice = { row, status: "checked", code: null, reason: null, catalogReason: null, catalogVendor: "fortinet", catalogProduct: "fortios", items, counts };
-    return /data-label="Fixed in"[^>]*>(.*?)<\/td>/.exec(renderToStaticMarkup(createElement(Results, { devices: [device], counts })))?.[1];
+    return /data-label="Fixed version"[^>]*>(.*?)<\/td>/.exec(renderToStaticMarkup(createElement(Results, { devices: [device], counts })))?.[1];
   };
   assert.equal(cell({ kind: "first_fixed", version: "7.4.4" }), "7.4.4");
   assert.equal(cell({ kind: "later_than", version: "7.4.12" }), "listed up to 7.4.12; check the advisory for a fixed version");

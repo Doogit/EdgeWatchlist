@@ -119,6 +119,18 @@ test("C7 affected: names the CVE and links to its page", async () => {
   assert.match(html, /href="#\/cve\/CVE-2025-00001"/);
 });
 
+test("C7b affected, inclusive bound: says how far the record lists, and never that a later version is not listed", async () => {
+  const [entry] = affectedCve.entries;
+  // Two trains: a version after the first bound (7.6.2) is affected too.
+  const rules = [["7.4.0", "7.4.9"], ["7.6.0", "7.6.3"]].map(([lo, hi]) => ({ ...entry?.rules[0], lo, hi, hiInclusive: true, raw: { version: lo, upper: hi } }));
+  const cve = { ...affectedCve, entries: [{ ...entry, rules }] };
+  const at = async (version: string) => visible(await render(done(sync({}, [], [cve])), ROW(version)));
+  const v = await at("7.4.8");
+  assert.match(v, /listed up to 7\.4\.9; check the advisory for a fixed version/);
+  assert.doesNotMatch(v, /later than|is not listed/);
+  assert.match(await at("7.6.2"), /Affected:/);
+});
+
 test("C8 unverified from the matcher (a CVE it cannot decide)", async () => {
   const hard = { ...affectedCve, entries: [{ product: "fortios", default_status: "unknown", platforms: [], rules: [] }] };
   const v = visible(await render(done(sync({}, [], [hard])), ROW("7.4.8")));

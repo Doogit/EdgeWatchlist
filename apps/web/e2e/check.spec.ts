@@ -144,8 +144,9 @@ test("12. just above the card layout, ordinary device names stay whole and versi
   }
   // The longest words the catalog's names hold, beside a long typed name and version.
   const longest = { vendor: "Netgate (pfSense)", product: "Cisco Application Policy Infrastructure Controller (APIC)", name: "n".repeat(60), version: "9".repeat(60) };
-  await openList(page, [...named, longest]);
-  await expect(page.locator(".device-table tbody tr")).toHaveCount(named.length + 1);
+  const products = ["FortiSwitchManager", "FortiAuthenticator", "FortiSwitchAXFixed", "fortiswitchmanager", "Cisco Unified Communications Manager"];
+  await openList(page, [...named, longest, ...products.map((product) => ({ ...longest, product }))]);
+  await expect(page.locator(".device-table tbody tr")).toHaveCount(named.length + 1 + products.length);
   for (const width of [320, 640, 641, 700, 768, 1024, 1280]) {
     await page.setViewportSize({ width, height: 800 });
     expect.soft(await sideways(page), `width ${width}`).toBeLessThanOrEqual(0);

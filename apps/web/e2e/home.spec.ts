@@ -15,7 +15,7 @@ test.afterEach(() => {
 
 const HEADS = ["Product", "Train", "Lowest version with no listed CVE", "End of life"];
 
-test("H1. the home page shows the table from same-origin /data/ only, with its CVE window and no date of its own",async ({ page, baseURL, consoleErrors }) => {
+test("H1. the home page shows the table from same-origin /data/ only, with its CVE window and no date of its own", async ({ page, baseURL, consoleErrors }) => {
   const reqs: string[] = [];
   page.on("request", (r) => reqs.push(r.url()));
   await page.goto("/");
