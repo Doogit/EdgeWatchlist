@@ -751,6 +751,8 @@ export function testImportProblems(files: Record<string, string>): string[] {
 
 // The net step fails when no test ran, but not when one of its files is gone or skipped, so the files are
 // named here. A new *.net.test.ts file is added to the list; a file leaves it only in a reviewed change.
+// A text check: any `ignore:` or `only:` fails, `ignore: false` too, and a test body that returns early or a skip
+// written another way (`{ ignore }`, `Deno.test["ignore"]`) gets past it.
 export const NET_TEST_FILES: readonly string[] = [
   "test/inventory/sentinel.net.test.ts",
   "test/privacy/net-scope.net.test.ts",
@@ -764,8 +766,8 @@ export function netTestFileProblems(files: Record<string, string>): string[] {
     if (src === undefined) out.push(`${path}: missing`);
     else {
       if (!NET_TEST_FILES.includes(path)) out.push(`${path}: not in NET_TEST_FILES`);
-      if (!/\bDeno\.test\(/.test(src)) out.push(`${path}: holds no test`);
-      const code = src.replace(/^\s*\/\/.*$/gm, "");
+      const code = src.replace(/^\s*\/\*[\s\S]*?\*\//gm, "").replace(/^\s*\/\/.*$/gm, "");
+      if (!/^\s*Deno\.test\(/m.test(code)) out.push(`${path}: holds no test`);
       if (/\.(?:ignore|only|skip)\b|(?<![\w-])(?:ignore|only)["']?\s*:/.test(code)) out.push(`${path}: skips a test (ignore, only or skip)`);
     }
   }

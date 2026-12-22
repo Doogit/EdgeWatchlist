@@ -105,7 +105,9 @@ Deno.test("every net test file is present and skips nothing", () => {
   const path = "test/privacy/recorder.net.test.ts";
   const { [path]: src, ...without } = files;
   assert.match(netTestFileProblems(without).join("\n"), /recorder\.net\.test\.ts: missing/);
-  assert.match(netTestFileProblems({ ...files, [path]: "" }).join("\n"), /holds no test/);
+  for (const none of ["", src.replace(/^/gm, "// "), `/*\n${src.replaceAll("*/", "")}\n*/`]) {
+    assert.match(netTestFileProblems({ ...files, [path]: none }).join("\n"), /holds no test/, none.slice(0, 40));
+  }
   for (const skip of ['Deno.test.ignore("x", f);', 'Deno.test.only("x", f);', 'Deno.test({ name: "x", ignore: true, fn });', 'Deno.test({ "only": true, fn });']) {
     assert.match(netTestFileProblems({ ...files, [path]: `${src}\n${skip}` }).join("\n"), /skips a test/, skip);
   }
@@ -123,7 +125,7 @@ Deno.test("release.yml: publish refuses a tag that already has a release, drafts
   const doc = parseYamlSubset(read("../../../../.github/workflows/release.yml")) as { jobs: { publish: { steps: { name?: string; run?: string }[] } } };
   const run = doc.jobs.publish.steps.find((s) => s.name === "Create draft release")?.run ?? "";
   // The list endpoint returns drafts to a token with contents: write; the by-tag endpoint does not.
-  const list = run.search(/existing=\$\(gh api --paginate "repos\/\$REPO\/releases\?per_page=100"/);
+  const list = run.search(/existing=\$\(gh api --paginate "repos\/\$REPO\/releases\?per_page=100" --jq '\.\[\] \| select\(\.tag_name == env\.TAG\) \| \.html_url'\)/);
   const refuse = run.search(/if \[ -n "\$existing" \]; then\n[^\n]*>&2\n\s+exit 1\nfi/);
   assert.ok(list >= 0 && refuse > list && run.indexOf("gh release create") > refuse, run);
 });
