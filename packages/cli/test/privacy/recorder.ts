@@ -1,6 +1,6 @@
 // Whole-file-GET network recorder (U4.11a). A local server on 127.0.0.1 that serves fixture files
 // for the published file layout (ARCHITECTURE 4.1), records every request and checks each one is a
-// plain whole-file GET that says nothing about what the user runs (D-38).
+// plain whole-file GET that says nothing about what the user runs (D-53).
 // Tests that use it are named *.net.test.ts and run with --allow-net=127.0.0.1 only (see README.md).
 
 // The only paths the CLI may fetch, relative to the data base URL. One place; ARCHITECTURE 4.1.
