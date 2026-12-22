@@ -18,8 +18,8 @@ Because `creation` is active on `refs/tags/v*` with no bypass actors, every push
 
 The tag fixes the commit the binaries are built from, and the bypass in step 2 below applies to the Repository admin role. So all of these hold before step 2:
 
-- The D-64 token is the only GitHub login within reach of agent sessions that can write to this repository. Any broader one is revoked at GitHub, not only logged out: `gh auth logout` (checked on 2.88.1) removes the local copy and leaves the token valid.
-- The merges since the previous release tag have been read for changes nobody planned. For the first tag, read the history of `.github/**`, `packages/cli/**`, `packages/matcher/**` and `packages/display/**` (the CLI imports both packages). Note the last commit read: the tag points to that commit. An unplanned change stops the tag, and a later merge that is to ship is read first.
+- The D-64 token is the only GitHub login within reach of agent sessions that can write to this repository. Any broader one is revoked at GitHub, not only logged out: `gh auth logout` (checked on 2.88.1) removes the local copy and leaves the token valid. Revoke a GitHub CLI login under Settings > Applications > GitHub CLI > Revoke access (this revokes all its tokens).
+- The merges since the previous release tag have been read for changes nobody planned. For the first tag, read the history of `.github/**`, `packages/cli/**`, `packages/matcher/**` and `packages/display/**` (the CLI imports both packages). Before reading, note the full SHA of the tip of `main` and read up to it: the tag points to that commit, and `CLI_VERSION` in it is already the version to ship. An unplanned change stops the tag, and a later merge that is to ship is read first.
 - No agent session is running, and none starts until step 4 is done.
 
 ### Cutting a release tag
@@ -35,7 +35,7 @@ The tag fixes the commit the binaries are built from, and the bypass in step 2 b
    - `publish`: attests the four binaries listed in `dist/SHA256SUMS` (`subject-checksums: dist/SHA256SUMS`) with `actions/attest-build-provenance`, verifies every binary with `gh attestation verify` (`--repo`, `--source-ref`, `--signer-workflow` pinned to `release.yml`, `--deny-self-hosted-runners`), and creates a draft GitHub release.
 6. Check the draft release, then publish it. A token with Contents write can replace a draft's assets after the workflow has verified them, so do this just before publishing, with no agent session running:
    - Confirm the tag still points to the commit noted above.
-   - Download the draft's assets and run the `gh attestation verify` command from `docs/cli-first-run.md` step 2 on each of the four binaries. `SHA256SUMS` alone is not enough, because it is an asset that can be replaced too.
+   - Confirm the draft holds exactly five assets: the four binaries and `SHA256SUMS`. Download them all, run the `gh attestation verify` command from `docs/cli-first-run.md` step 2 on each binary, then run `sha256sum --strict -c SHA256SUMS`. The checksums alone are not enough, because `SHA256SUMS` can be replaced too.
    - Read the release notes.
 7. Redeploy the `worker` Edge Function from the tagged `main` commit if `CLI_VERSION` changed so `v1/index.json` advertises the new `latest_cli_version` for older CLIs' update notice (`supabase/functions/worker/index.ts`).
 
