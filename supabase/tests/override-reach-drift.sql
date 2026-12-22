@@ -18,7 +18,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(37);
+select plan(41);
 
 -- ------------------------------------------------------------------ helpers
 
@@ -115,16 +115,20 @@ select is(pg_temp.open(3), 'i32v||unverified override has no effect: no in-scope
 select is((select count(*)::int from pg_locks where locktype = 'advisory' and pid = pg_backend_pid()), 0,
   'I2 a run that finds no drift still takes no advisory lock');
 
+-- 98004: out of scope. 98005: withdrawn. Both hold a real entry of the vendor, and i32p2 has none.
+select pg_temp.rec(4, 'none'), pg_temp.ovr(4, '{i32p2}'), pg_temp.real(4, 'I32 P1');
+select pg_temp.rec(5), pg_temp.ovr(5, '{i32p2}'), pg_temp.real(5, 'I32 P1');
+update public.cve_records set state = 'withdrawn', withdrawn_at = now() where cve_id = pg_temp.cve(5);
+select pg_temp.sweep();
+select is((select count(*)::int from pg_locks where locktype = 'advisory' and pid = pg_backend_pid()), 0,
+  'I17 an out-of-scope or withdrawn record is not drift, so it takes no advisory lock either');
+
 -- ------------------------------------------------------------- what is requeued
 
 -- 98001: lists i32p2, which has no entry; the record has a real entry of the vendor.
 select pg_temp.rec(1), pg_temp.ovr(1, '{i32p2}'), pg_temp.real(1, 'I32 P1');
 -- 98002: only another vendor's entry, whose vendor string is the row's vendor slug.
 select pg_temp.rec(2), pg_temp.ovr(2, '{i32p1}'), pg_temp.real(2, 'I32 Q1', false, 'i32w', 'I32V');
--- 98004: out of scope. 98005: withdrawn. Both hold a real entry of the vendor.
-select pg_temp.rec(4, 'none'), pg_temp.ovr(4, '{i32p2}'), pg_temp.real(4, 'I32 P1');
-select pg_temp.rec(5), pg_temp.ovr(5, '{i32p2}'), pg_temp.real(5, 'I32 P1');
-update public.cve_records set state = 'withdrawn', withdrawn_at = now() where cve_id = pg_temp.cve(5);
 -- 98006: healthy, one listed product on its real entry and one override-only.
 select pg_temp.rec(6), pg_temp.ovr(6, '{i32p1,i32p2}'), pg_temp.real(6, 'I32 P1', true), pg_temp.reach(6, 'i32p2');
 -- 98007: an override-only entry beside a real entry of the same product (an alias mapped it later).
@@ -154,6 +158,11 @@ select is(pg_temp.mq(4) || ' / ' || pg_temp.mq(5), '12 - / 12 -', 'R8 an out-of-
 select is(pg_temp.at(12) || ' ' || pg_temp.mq(12), (select at from t_at where n = 12) || ' 12,kev_attribution -',
   'R9 a record with a stale-marked entry is left to its re-parse');
 select is(pg_temp.mq(9), '12 -', 'R10 a listed product on a real entry with the rule is not queued');
+select is((select count(*)::int from pg_locks where locktype = 'advisory' and pid = pg_backend_pid() and granted
+            and mode = 'ExclusiveLock' and classid = 0 and objid = 24001), 1,
+  'R17 a run that marks holds the attribution lock (24001) exclusively');
+select is(pg_temp.open(8), 'i32v||unverified override has no effect: no CNA entry of the vendor: i32p2',
+  'I18 a stored override-only entry does not count as the vendor''s CNA entry');
 
 -- The re-parse of 98001 is pending, then ends failed: neither is marked or queued again.
 update t_at set at = pg_temp.at(1) where n = 1;
@@ -226,6 +235,13 @@ select is(pg_temp.open(5) || ' ' || pg_temp.total(5), 'i32v||unverified override
   'I15 a row that comes back opens the same issue again');
 select is((select (first_seen_at = now() and last_seen_at = now() and alerted_at is null)::text from public.ingest_issues
             where kind = 'override_no_effect' and cve_id = pg_temp.cve(5)), 'true', 'I16 and its age starts again');
+
+-- The product and 98005's row move to the other vendor's file: the issue text stays the same, only the vendor differs.
+update public.products set vendor_id = pg_temp.vid('i32w') where slug = 'i32p2';
+update public.unverified_overrides set vendor_id = pg_temp.vid('i32w') where cve_id = pg_temp.cve(5);
+select pg_temp.sweep();
+select is(pg_temp.open(5), 'i32w||unverified override has no effect: no in-scope record: i32p2',
+  'I19 when the row moves to another vendor, the old vendor''s issue is resolved');
 
 -- ------------------------------------------------------- deny by default (rule 4)
 
