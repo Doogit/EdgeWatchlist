@@ -479,3 +479,15 @@ button:hover:not(:disabled) {
 .method code {
   overflow-wrap: anywhere;
 }
+
+/* U6.12: the coverage Vendors table fits a 320 px screen: tighter cells, and a long name may break. */
+.coverage-table {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 400px) {
+  .coverage-table th,
+  .coverage-table td {
+    padding: 0.5rem 0.375rem;
+  }
+}

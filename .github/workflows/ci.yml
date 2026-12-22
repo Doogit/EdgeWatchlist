@@ -206,6 +206,10 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # U6.12: the web build prerenders /coverage from the live published files; CI builds it from the test
+    # fixtures instead (the page then shows its "Sample data" notice), so CI never reaches the live site.
+    env:
+      COVERAGE_SAMPLE: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

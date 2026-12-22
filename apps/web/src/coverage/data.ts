@@ -1,8 +1,6 @@
 // The coverage page's model, read from index.json and the catalog file (ARCHITECTURE 4.1).
 // Runs at build time only. Malformed input throws, so a bad file fails the build instead of
-// printing a page with missing facts. Unknown fields are ignored (D-47).
-import sampleCatalog from "./fixtures/catalog.json" with { type: "json" };
-import sampleIndex from "./fixtures/index.json" with { type: "json" };
+// printing a page with missing facts. Unknown fields are ignored (D-47). Imports no fixture (U6.12).
 
 export type CoverageVendor = {
   name: string;
@@ -11,7 +9,7 @@ export type CoverageVendor = {
 };
 
 export type CoverageData = {
-  /** True while the page is built from the fixtures, before U3.5 publishes real files. */
+  /** True only for a build from the test fixtures (COVERAGE_SAMPLE); the page then says so. */
   sample: boolean;
   generatedAt: string;
   lastIngestAt: string;
@@ -39,7 +37,8 @@ const time = (v: unknown, path: string): string =>
   typeof v === "string" && ISO_TIME.test(v) && !Number.isNaN(Date.parse(v)) ? v : fail(path, "a UTC ISO 8601 time");
 
 function schemaV1(v: unknown, path: string): void {
-  if (typeof v !== "string" || !/^1\.\d+\.\d+$/.test(v)) fail(path, "a 1.x version");
+  // Published files carry "1.<minor>" (schemas/v1).
+  if (typeof v !== "string" || !/^1\.(0|[1-9]\d*)$/.test(v)) fail(path, "a 1.x version");
 }
 
 export function parseCoverage(indexIn: unknown, catalogIn: unknown, sample: boolean): CoverageData {
@@ -61,11 +60,11 @@ export function parseCoverage(indexIn: unknown, catalogIn: unknown, sample: bool
     const at = `catalog.vendors[${i}]`;
     const v = obj(vIn, at);
     // Required (may be empty): a missing or renamed list must fail, not hide the out-of-scope products.
-    const outOfScope = arr(v.out_of_scope_aliases, `${at}.out_of_scope_aliases`).map((aIn, j) => {
-      const a = obj(aIn, `${at}.out_of_scope_aliases[${j}]`);
+    const outOfScope = arr(v.out_of_scope, `${at}.out_of_scope`).map((aIn, j) => {
+      const a = obj(aIn, `${at}.out_of_scope[${j}]`);
       return {
-        product: text(a.product, `${at}.out_of_scope_aliases[${j}].product`),
-        reason: text(a.reason, `${at}.out_of_scope_aliases[${j}].reason`),
+        product: text(a.product, `${at}.out_of_scope[${j}].product`),
+        reason: text(a.reason, `${at}.out_of_scope[${j}].reason`),
       };
     });
     return { name: text(v.name, `${at}.name`), products: arr(v.products, `${at}.products`).length, outOfScope };
@@ -81,8 +80,4 @@ export function parseCoverage(indexIn: unknown, catalogIn: unknown, sample: bool
     plusKev: coverage.plus_kev,
     vendors,
   };
-}
-
-export function loadSampleCoverage(): CoverageData {
-  return parseCoverage(sampleIndex, sampleCatalog, true);
 }
