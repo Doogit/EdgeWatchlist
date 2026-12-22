@@ -45,6 +45,7 @@ interface Change {
   hint?: string;
   rulesFormat?: string;
   ingestAt?: number;
+  acmeCves?: unknown;
 }
 function publish(cleared: number, at: number, c: Change = {}): Site {
   const files = new Map<string, Uint8Array>();
@@ -58,7 +59,7 @@ function publish(cleared: number, at: number, c: Change = {}): Site {
   add("catalog", "catalog", "catalog", { vendors: VENDORS.map((v) => catalogVendor(v.vendor.slug, c.hint)) });
   add("signals", "signals", "signals", { cves: [] });
   add("safe-versions", "safe-versions", "safe-versions", { rows: c.rows ?? [] });
-  add("vendor", "acme", "vendors/acme", { vendor: "acme", cves: Array.from({ length: 60 }, (_, i) => cve(i, "acme-gw", i < cleared)), unmapped_products: [] });
+  add("vendor", "acme", "vendors/acme", { vendor: "acme", cves: c.acmeCves ?? Array.from({ length: 60 }, (_, i) => cve(i, "acme-gw", i < cleared)), unmapped_products: [] });
   for (const n of [1, 2]) {
     const body = { vendor: "bolt", part: { n, of: 2 }, cves: [cve(500 + n, "bolt-gw", false)], unmapped_products: [] };
     add("vendor-part", `bolt.p${n}`, `vendor-parts/bolt.p${n}`, body, { vendor: "bolt", part: n, parts: 2 });
@@ -273,13 +274,14 @@ test("U7.3g the slow drop is counted against the oldest state: 10 moves a run pa
   });
 });
 
-test("U7.3g stale data, and a rules_format this check does not read, fail and change nothing stored", async () => {
+test("U7.3g stale data, a rules_format this check does not read and a broken vendor file fail and change nothing stored", async () => {
   await inDir(async (dir) => {
     await aged(dir);
     const before = contents(dir);
     for (const [change, why] of [
       [{ ingestAt: AGED - 25 * HOUR }, /data is stale/],
       [{ rulesFormat: "2.0.0" }, /its rules_format is not one this check reads/],
+      [{ acmeCves: "none" }, /vendor acme: /],
     ] as [Change, RegExp][]) {
       const r = await run(dir, publish(0, AGED, change), AGED);
       assert.equal(r.fails.length, 1, String(why));
