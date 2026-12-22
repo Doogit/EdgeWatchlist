@@ -94,3 +94,21 @@ test("5. pages load with no console errors", async ({ page, consoleErrors }) => 
   }
   expect(consoleErrors).toEqual([]);
 });
+
+test("U6.12 at 320 px the coverage page does not scroll sideways", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto("/coverage.html");
+  const [scroll, client] = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
+  expect(scroll).toBeLessThanOrEqual(client);
+});
+
+test("U6.12 every page links an icon that loads", async ({ page, request }) => {
+  for (const path of PAGES) {
+    await page.goto(path);
+    const href = await page.locator('link[rel="icon"]').getAttribute("href");
+    expect(href, path).toBeTruthy();
+    const res = await request.get(new URL(href as string, page.url()).pathname);
+    expect(res.status(), `${path}: ${href}`).toBe(200);
+    expect(res.headers()["content-type"], `${path}: ${href}`).toMatch(/^image\//);
+  }
+});

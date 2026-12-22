@@ -96,6 +96,12 @@ export function backtrackChoices(src: string): number {
   return stack.length === 1 ? root[0] + root[1] : Number.POSITIVE_INFINITY;
 }
 
+const QUOTED_EVIDENCE_FROM = "2026-12-22";
+// A real quoted phrase: an opening quote not glued to a word before it, a closing quote not glued to a word after it,
+// and 3 or more non-space characters between them with at least one letter or digit.
+const hasQuotedPhrase = (s: string): boolean =>
+  [...s.matchAll(/(?<!\w)"([^"]*)"(?!\w)/g)].some((m) => /[A-Za-z0-9]/.test(m[1]) && m[1].replace(/\s/g, "").length >= 3);
+
 // Collects shape issues for one file; returns issue messages.
 function checkShape(j: unknown, todayUtc: string): string[] {
   const out: string[] = [];
@@ -192,6 +198,11 @@ function checkShape(j: unknown, todayUtc: string): string[] {
         str(r, "reason", rp);
         str(r, "evidence", rp);
         if (!isDate(r.reviewed)) out.push(`${rp}.reviewed: must be a YYYY-MM-DD date`);
+        // Item 15 PR 4: a row reviewed on or after 2026-12-22 quotes the description text it rests on: evidence holds a
+        // straight double-quoted phrase with at least 3 non-space characters inside. Earlier rows predate the rule and are not held to it. The lint checks the form; the phrase itself is checked
+        // against the CVE description in the row's own PR.
+        if (isDate(r.reviewed) && r.reviewed >= QUOTED_EVIDENCE_FROM && typeof r.evidence === "string" && !hasQuotedPhrase(r.evidence))
+          out.push(`${rp}.evidence: rows reviewed on or after ${QUOTED_EVIDENCE_FROM} must quote the description text in a double-quoted phrase ("...", 3 or more non-space characters)`);
       });
   }
 

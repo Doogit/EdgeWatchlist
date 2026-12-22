@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { loadSampleCoverage } from "../src/coverage/data.ts";
+import { loadSampleCoverage } from "../src/coverage/fixtures/sample.ts";
 import { renderCoverageHtml } from "../src/coverage/prerender.tsx";
 import { DataProvider } from "../src/data.tsx";
 import { Home } from "../src/pages/Home.tsx";

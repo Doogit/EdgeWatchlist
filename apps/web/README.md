@@ -2,6 +2,8 @@
 
 The in-browser checker and coverage page, served as static files on Netlify. From the repository root: `npm run build -w apps/web` builds `dist/` and runs the build gates below; `npm test -w apps/web` runs the unit tests, then the build; `npm run test:e2e -w apps/web` runs the Playwright tests.
 
+The build prerenders the coverage page from the live published `index.json` and catalog at `https://edgewatchlist.com/data/`, so it needs the network; any fetch or check failure fails the build. With `COVERAGE_SAMPLE=1` it uses the test fixtures instead and the page says "Sample data"; CI builds this way so it never reaches the live site, and Netlify refuses it.
+
 ## Dependencies
 
 Everything in the built bundle runs in the browser of a user who has typed their device list into the page, so every runtime dependency can read that inventory. The page's CSP stops fetches to other hosts, but not a top-level navigation, so a compromised dependency could still send inventory out in a URL.

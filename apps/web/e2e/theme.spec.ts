@@ -8,10 +8,13 @@ import { publishedFiles } from "./dataset.ts";
 import { expect, test } from "./guard.ts";
 
 const dist = resolve(process.env.E2E_DIST ?? fileURLToPath(new URL("../dist", import.meta.url)));
+// U6.12: only a build from the test fixtures (COVERAGE_SAMPLE, as CI builds) has the coverage sample notice;
+// a build from the published data has none.
+const sampleBuild = readFileSync(join(dist, "coverage.html"), "utf8").includes("Sample data.");
 // Every selector listed must be on its page: a missing one fails rather than being skipped.
 const TEXT: Record<string, string[]> = {
   "/": ["body", "nav a", "h1", "main p"],
-  "/coverage.html": ["body", "nav a", "h1", "main p", "h2", "thead th", "tbody th", "td", ".notice"],
+  "/coverage.html": ["body", "nav a", "h1", "main p", "h2", "thead th", "tbody th", "td", ...(sampleBuild ? [".notice"] : [])],
   "/#/check": ["h1", "h2", "label", "main p"],
 };
 const SCHEMES = ["dark", "light"] as const;
