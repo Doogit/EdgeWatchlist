@@ -68,15 +68,26 @@ export function CoveragePage({ data }: { data: CoverageData }) {
         {data.vendors.some((v) => v.outOfScope.length > 0) && (
           <>
             <h2>Products left out on purpose</h2>
-            <ul>
-              {data.vendors.flatMap((v) =>
-                v.outOfScope.map((a) => (
-                  <li key={`${v.name}/${a.product}`}>
-                    {productLabel(v.name, a.product)}: {readerReason(a.reason)}
-                  </li>
-                )),
-              )}
-            </ul>
+            <p>
+              These product names are left out: they are not checked, so seeing no result for one does not mean it is
+              safe.
+            </p>
+            {data.vendors
+              .filter((v) => v.outOfScope.length > 0)
+              .map((v) => (
+                <details key={v.name} className="left-out">
+                  <summary>
+                    {v.name}: {v.outOfScope.length} product {v.outOfScope.length === 1 ? "name" : "names"} left out
+                  </summary>
+                  <ul>
+                    {v.outOfScope.map((a) => (
+                      <li key={a.product}>
+                        {productLabel(v.name, a.product)}: {readerReason(a.reason)}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              ))}
           </>
         )}
 
@@ -119,9 +130,8 @@ export function CoveragePage({ data }: { data: CoverageData }) {
             </li>
           </ul>
           <p>
-            Today's checker uses the current matcher and catalog, which can differ. As of 2026-12-21 the catalog has no version
-            pattern for Fireware OS, so today's checker shows Fireware 2026.4 as unverified for these records, not as
-            unaffected.
+            Today's checker uses the current matcher and catalog, which can differ, so it can show other results for these
+            records, including unverified. The pilot's "0 apply" is the pilot's result, not what today's checker says.
           </p>
         </section>
 
