@@ -107,6 +107,14 @@ function assertOnlyOwnErrors(lines: string[], ...rules: string[]) {
   }
 }
 
+test("U7.3g a clearing-moves ack, read by another step, changes nothing the ops check prints", async () => {
+  const clearing = { rule: "clearing-moves", baseline: "a".repeat(64), moves_hash: "b".repeat(64), since: SINCE, until: UNTIL, reason: REASON };
+  const text = body(NOW, { failed_jobs: 2 });
+  const without = await run(text, [ack()]);
+  assert.ok(startsWith(without.lines, "FAIL failed-jobs: ") >= 0 && startsWith(without.lines, "WARN unmapped-products: ") >= 0, without.log);
+  assert.deepEqual(await run(text, [ack(), clearing]), without);
+});
+
 // ------------------------------------------------------------ positive: WARN
 
 test("D2b an ack inside its window and under the ceiling prints WARN, an annotation and a summary row, and exits 0", async () => {

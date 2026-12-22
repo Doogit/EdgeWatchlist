@@ -110,6 +110,37 @@ test("U7.3g with a series directory the check reads the data URL, and an unreada
   assert.ok(urls.length > 0 && urls.every((u) => u === `${DATA_PROXY_BASE_URL}v1/index.json`));
 });
 
+test("U7.3g the wiring sanitises the check's own log and writes the summary file", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "clearing-wiring-"));
+  try {
+    const summary = join(dir, "summary.md");
+    const printed: string[] = [];
+    t.mock.method(console, "log", (l: string) => printed.push(l));
+    const deps = m().buildClearingDeps({ OPS_CLEARING_DIR: dir, GITHUB_STEP_SUMMARY: summary }, undefined, async (d) => {
+      d.log("move ##[error]x");
+      return lines({ fails: ["clearing-moves: f"] });
+    });
+    assert.equal(await m().runClearingStep(deps), 1);
+    assert.equal(printed[0], "move # #[error]x");
+    assert.match(readFileSync(summary, "utf8"), /^### clearing-moves\n[\s\S]*\| FAIL \| clearing-moves: f \|/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("U7.3g the process exits 1 when the step itself rejects", () => {
+  const breakLog = "data:text/javascript,console.log=()=>{throw new Error('no log')}";
+  const env = { ...process.env, OPS_CLEARING_DIR: "", OPS_CHECK_FAIL_RULES_FILE: "", GITHUB_STEP_SUMMARY: "" };
+  const p = spawnSync(process.execPath, ["--import", "tsx", "--import", breakLog, fileURLToPath(new URL("../clearing-run.ts", import.meta.url))], { env, encoding: "utf8" });
+  assert.deepEqual([p.status, p.stdout, p.stderr], [1, "", ""]);
+});
+
+test("U7.3g the ops check does not run the clearing check", () => {
+  const src = readFileSync(fileURLToPath(new URL("../ops-check.ts", import.meta.url)), "utf8");
+  assert.ok(!/from "\.\/clearing-(check|run)\.ts"/.test(src), "ops-check.ts imports neither module");
+  assert.ok(!("clearing" in buildDeps({ SUPABASE_URL: "https://example-ref.supabase.co" })));
+});
+
 type Step = { id?: string; if?: string; uses?: string; run?: string; env?: Record<string, string>; with?: Record<string, string>; "continue-on-error"?: boolean; "timeout-minutes"?: number };
 const workflow = () => parse(readFileSync(fileURLToPath(new URL("../../.github/workflows/ops-check.yml", import.meta.url)), "utf8"));
 
