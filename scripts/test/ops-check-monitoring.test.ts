@@ -7,7 +7,7 @@
 //   is already unverified; an invalid signal leaves the CVE shown without that signal);
 //   vendor-near-misses, invalid-records, record-fetch-failures: any count fails, ackable with a ceiling (review r2:
 //   each is a record the user does not see, so growth is a new failure);
-//   other-issues: any count fails, never ackable (an unknown kind means refresh_status is behind). A 1.4 body that
+//   other-issues: any count fails, never ackable (refresh_status is behind, or override_no_effect, 0032). A 1.4 body that
 //   omits a count fails its rule as "not reported", warn-only or not.
 // Ages are measured at the snapshot's generated_at, as cvelist-lag and queue-stale are. A server older than 1.4
 // prints a NOTE skip line for each new rule; a 1.4 server that omits a new field fails its rule as "not reported".
@@ -172,6 +172,11 @@ for (const [id, over, msg] of FIRES) {
     );
   });
 }
+
+test("M2 the other-issues failure names override_no_effect and its runbook", () => {
+  const [out] = ops.evaluate(parsed({ other_issues_over_24h: 1 }), NOW);
+  assert.match(out, /override_no_effect.*docs\/ops\/unmapped-report\.md/);
+});
 
 test("M3 at the threshold each rule passes: kev 2 h, epss 28 h, publish 2 h, index 2 h, counts 0, no unpublished change", () => {
   assert.ok(NEW_RULES.every((id) => ops.RULES.some((r) => r.id === id)), "guard: the rules exist");
