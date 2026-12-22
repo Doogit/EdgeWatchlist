@@ -249,7 +249,7 @@ test("results for a full device file draw no per-CVE rows until a device is open
     const r = checkDevices(syncOf(), Array.from({ length: n }, () => ROW), NOW);
     return renderToStaticMarkup(createElement(Results, { devices: r.devices, counts: r.counts }));
   };
-  const rowsOf = (html: string) => (html.match(/<td>CVE-/g) ?? []).length;
+  const rowsOf = (html: string) => (html.match(/<td[^>]*>CVE-/g) ?? []).length;
   assert.equal(rowsOf(draw(3)), 3, "a short list shows each device's CVEs");
   const big = draw(20_000);
   assert.equal(rowsOf(big), 0, "a full list draws no CVE rows up front");

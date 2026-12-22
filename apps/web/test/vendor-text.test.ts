@@ -50,6 +50,11 @@ test("v3 (+) line breaks are kept by style, long text wraps, and markup is never
   assert.ok(!/<(b|strong|a)[ >]/.test(s));
 });
 
+test("v7 (+) a tab in the description shows as 4 spaces, not as an escape", async () => {
+  const s = section(await render(textsOf(entry({ description: "1.\tUpgrade" }))), "cve-vendor-text") ?? "";
+  assert.ok(s.includes("1.    Upgrade"), s);
+});
+
 test("v4 (+) truncated: true shows 'truncated' and the advisory link; false shows neither", async () => {
   const on = await render(textsOf(entry({ truncated: true, truncated_fields: ["description"] })));
   assert.match(vendorText(on) ?? "", /truncated/);
