@@ -14,7 +14,7 @@ A description-data check PR reached +22,303 lines, about 19k of them copied fixt
 
 ## Rules adopted (D-72)
 
-See D-72 in `docs/DECISIONS.md` and the "PR size and test data" bullet in `CLAUDE.md`: at most 1,000 lines per PR including tests and data (aim for about 400), split planned before coding, builders over vendored data, no vendored corpus, a whole-corpus check is a live run quoted in the PR, and existing parsers, fetchers and limits are reused.
+See D-72 in `docs/DECISIONS.md`: at most 1,000 lines per PR including tests and data (aim for about 400), split planned before coding, builders over vendored data, no vendored corpus, a whole-corpus check is a live run quoted in the PR, and existing parsers, fetchers and limits are reused.
 
 ## What this changes here
 

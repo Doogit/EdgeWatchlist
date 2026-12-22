@@ -2,7 +2,7 @@
 // listed CVE, or null with the reason. Pure: no DB, no IO, no clock (one test-only call counter aside). U3.5's publish_safe_versions calls it with
 // data from the database.
 //
-// A wrong version here is a silent miss (CLAUDE.md rule 2), so any doubt gives null. Status precedence (first wins):
+// A wrong version here is a silent miss (D-22), so any doubt gives null. Status precedence (first wins):
 // unmapped, pattern_not_set, no_data_in_window, unparsed, no_fix, enumerated_only, then clear_from. Before a version
 // is given, the matcher's own evaluate() checks it against every CVE, with no platform and with a platform no entry
 // names, and with each qualifier the rules name (see check() for the probes); affected, or not_listed from a CVE that
