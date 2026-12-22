@@ -32,7 +32,8 @@ function record(context: BrowserContext) {
   const all: Promise<string>[] = [];
   const dataPaths: string[] = [];
   context.on("request", (r) => {
-    all.push(r.allHeaders().then((h) => [r.url(), ...Object.entries(h).flat(), r.postData() ?? ""].join("\n")));
+    // allHeaders() fails if the page closes first; headers() then gives all but the cookie.
+    all.push(r.allHeaders().catch(() => r.headers()).then((h) => [r.url(), ...Object.entries(h).flat(), r.postData() ?? ""].join("\n")));
     const u = new URL(r.url());
     if (u.pathname.startsWith(DATA_PREFIX)) dataPaths.push(u.pathname.slice(DATA_PREFIX.length));
   });
