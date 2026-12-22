@@ -58,6 +58,26 @@ export function resolveDirs(opts: DirsOpts): { data: string; state: string; conf
   return dirs;
 }
 
+// Windows path to lower-case folder names, with "." and ".." resolved; the first one is the drive.
+function windowsSegments(p: string): string[] {
+  const out: string[] = [];
+  for (const s of p.toLowerCase().split(/[\\/]+/)) {
+    if (s === "" || s === ".") continue;
+    if (s !== "..") out.push(s);
+    else if (out.length > 1) out.pop();
+  }
+  return out;
+}
+
+// U7.3i, Windows only: true when an absolute `stateDir` is not inside `userProfile`, or when that cannot be
+// told. It compares strings and reads no access rules, so false does not mean the folder is private. A UNC
+// path is always outside, and an 8.3 short name is not expanded.
+export function stateDirOutsideProfile(stateDir: string, userProfile: string | undefined): boolean {
+  if (!userProfile || !isAbsolute(userProfile, "windows") || /^[\\/]{2}/.test(stateDir)) return true;
+  const dir = windowsSegments(stateDir);
+  return !windowsSegments(userProfile).every((s, i) => s === dir[i]);
+}
+
 // D-56: Unix dirs 0700, set explicitly with chmod so a pre-existing looser leaf dir is tightened too
 // (intermediates made by `recursive` get at most 0700 from mkdir, since the umask only clears bits).
 // Windows relies on profile ACLs.

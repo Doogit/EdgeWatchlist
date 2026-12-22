@@ -1,10 +1,5 @@
 import { strict as assert } from "node:assert";
-import * as dirs from "../src/dirs.ts";
-import { checkPerms, ensureDir, isAbsolute, resolveDirs, writePrivateFile } from "../src/dirs.ts";
-
-// The cast lets the tests fail by assertion until the function exists.
-const stateDirOutsideProfile = (stateDir: string, userProfile: string | undefined): unknown =>
-  (dirs as unknown as Record<string, ((s: string, u?: string) => boolean) | undefined>).stateDirOutsideProfile?.(stateDir, userProfile);
+import { checkPerms, ensureDir, isAbsolute, resolveDirs, stateDirOutsideProfile, writePrivateFile } from "../src/dirs.ts";
 
 // Unix-only tests (file modes, symlinks) are skipped on Windows.
 const isWindows = Deno.build.os === "windows";
