@@ -11,6 +11,7 @@ import {
   NAMESPACE_RUN,
   NET_RUN,
   netProblems,
+  netTestFileProblems,
   RELEASE_BUILD_JOB,
   RELEASE_PERMS,
   RELEASE_SMOKE_JOB,
@@ -21,6 +22,7 @@ import {
   words,
 } from "./net-flags.ts";
 import { DEFAULT_BASE_URL } from "../../src/sync.ts";
+import { moduleGraph } from "./fetch-lint.ts";
 import { parseYamlSubset } from "./yaml-subset.ts";
 
 const read = (rel: string) => Deno.readTextFileSync(new URL(rel, import.meta.url));
@@ -84,6 +86,48 @@ Deno.test("testImportProblems: flags each way a module can pull in a test file",
   const M = "__privacy_" + "recorder__";
   assert.match(testImportProblems({ "src/x.ts": `Deno.statSync("/${M}/checked/1");` }).join("\n"), /src\/x\.ts: names the recorder marker path/);
   assert.deepEqual(testImportProblems({ "test/privacy/recorder.ts": `const p = "/${M}/open";` }), []);
+});
+
+const REPO = new URL("../../../../", import.meta.url);
+const cliGraph = () => moduleGraph(REPO, "packages/cli/src/main.ts");
+
+Deno.test("no module the CLI loads, in any package, names the recorder marker path or loads a test file", () => {
+  const files = Object.fromEntries(cliGraph().map((f) => [f.path, f.text]));
+  assert.ok(Object.keys(files).some((p) => p.startsWith("packages/matcher/src/")), "the graph leaves packages/cli");
+  assert.deepEqual(testImportProblems(files), []);
+  const M = "__privacy_" + "recorder__";
+  assert.match(testImportProblems({ "packages/matcher/src/x.ts": `f("/${M}/open");` }).join("\n"), /names the recorder marker path/);
+});
+
+Deno.test("every net test file is present and skips nothing", () => {
+  const files = cliTree().files;
+  assert.deepEqual(netTestFileProblems(files), []);
+  const path = "test/privacy/recorder.net.test.ts";
+  const { [path]: src, ...without } = files;
+  assert.match(netTestFileProblems(without).join("\n"), /recorder\.net\.test\.ts: missing/);
+  for (const none of ["", src.replace(/^/gm, "// "), `/*\n${src.replaceAll("*/", "")}\n*/`]) {
+    assert.match(netTestFileProblems({ ...files, [path]: none }).join("\n"), /holds no test/, none.slice(0, 40));
+  }
+  for (const skip of ['Deno.test.ignore("x", f);', 'Deno.test.only("x", f);', 'Deno.test({ name: "x", ignore: true, fn });', 'Deno.test({ "only": true, fn });']) {
+    assert.match(netTestFileProblems({ ...files, [path]: `${src}\n${skip}` }).join("\n"), /skips a test/, skip);
+  }
+  assert.match(netTestFileProblems({ ...files, "test/new.net.test.ts": 'Deno.test("x", f);' }).join("\n"), /not in NET_TEST_FILES/);
+});
+
+Deno.test("release.yml: a pull request that touches any package the CLI loads runs the dry run", () => {
+  const doc = parseYamlSubset(read("../../../../.github/workflows/release.yml")) as { on: { pull_request: { paths: string[] } } };
+  const dirs = new Set(cliGraph().map((f) => f.path.split("/").slice(0, 2).join("/")));
+  assert.ok(dirs.size > 1);
+  for (const d of dirs) assert.ok(doc.on.pull_request.paths.includes(`${d}/**`), `${d}/** is not in paths`);
+});
+
+Deno.test("release.yml: publish refuses a tag that already has a release, drafts included, before it creates one", () => {
+  const doc = parseYamlSubset(read("../../../../.github/workflows/release.yml")) as { jobs: { publish: { steps: { name?: string; run?: string }[] } } };
+  const run = doc.jobs.publish.steps.find((s) => s.name === "Create draft release")?.run ?? "";
+  // The list endpoint returns drafts to a token with contents: write; the by-tag endpoint does not.
+  const list = run.search(/existing=\$\(gh api --paginate "repos\/\$REPO\/releases\?per_page=100" --jq '\.\[\] \| select\(\.tag_name == env\.TAG\) \| \.html_url'\)/);
+  const refuse = run.search(/if \[ -n "\$existing" \]; then\n[^\n]*>&2\n\s+exit 1\nfi/);
+  assert.ok(list >= 0 && refuse > list && run.indexOf("gh release create") > refuse, run);
 });
 
 // Every file under .github/workflows and .github/actions except ci.yml, keyed by its path from the repo root.
