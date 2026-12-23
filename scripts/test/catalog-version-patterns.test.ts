@@ -629,9 +629,15 @@ test("P7: pfSense vendor notes explain the third-party package-version records f
   );
 });
 
-// Fireware OS hold: three own-filer records use a bare exact version as a range start under defaultStatus
-// unaffected, so later builds in that train would come out not_affected; the pattern waits for a matcher fix.
-test("N2b: Fireware OS has no version_pattern (own-filer exact-start records under defaultStatus unaffected)", () => {
+// Fireware OS hold (reviewed 2026-12-22): the matcher now reads the exact-start records this first waited for, but every
+// train would still be cleared somewhere by silence or by a doubtful row, not by a statement about that train:
+// - 12.x: CVE-2026-133523 names only 2025.1 up to 2026.5, so 12.x clears only through defaultStatus unaffected. Other
+//   records with that bound name 12.x too. CVE-2026-13368 marks 12.0 up to 12.12.1 unaffected, where records with the
+//   same bounds mark it affected.
+// - 2025.x and 2026.x: five records published from 2025-09-15 on (CVE-2025-1547, -4106, -6946, -6947, -6999) name only
+//   12.x, so these trains clear only through the default.
+// - 11.x: most records do not name it and clear it only through the default.
+test("N2b: Fireware OS has no version_pattern (every train is cleared by some record that does not name it)", () => {
   assert.ok(get("fireware-os").version_pattern == null);
 });
 
