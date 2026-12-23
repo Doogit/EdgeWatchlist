@@ -73,7 +73,7 @@ for (const [name, dataFiles, open] of STATES) {
       }
     });
 
-    test("A2. with WCAG 1.4.12 text spacing nothing is cut off and the page does not scroll sideways", async ({ page }) => {
+    test("A2. with WCAG 1.4.12 text spacing no button or summary is cut off and the page does not scroll sideways", async ({ page }) => {
       await open(page);
       await restyle(page, "* { line-height: 1.5 !important; letter-spacing: 0.12em !important; word-spacing: 0.16em !important; } p { margin-bottom: 2em !important; }");
       for (const width of [320, 641, 1280]) {
@@ -98,6 +98,9 @@ test.describe("with data", () => {
       ["/", "Edge Watchlist"],
       ["/#/check", "Check your devices - Edge Watchlist"],
       [`/#/cve/${ID}`, "CVE details - Edge Watchlist"], // never the ID: no page title carries it
+      [`/#/CVE/${ID}`, "CVE details - Edge Watchlist"], // the routes match in any letter case and with a slash at the end
+      ["/#/check/", "Check your devices - Edge Watchlist"],
+      ["/#/cve/", "Page not found - Edge Watchlist"],
       ["/#/nowhere", "Page not found - Edge Watchlist"],
       ["/#/", "Edge Watchlist"],
     ] as const) {
@@ -119,6 +122,28 @@ test.describe("with data", () => {
     await page.goBack();
     await expect(heading(page)).toHaveText("Check your devices");
     await expect(heading(page)).toBeFocused();
+  });
+
+  test("A4b. Back returns to the place left on /check, not to its top", async ({ page }) => {
+    await openList(page, two);
+    // A place that is on the page before the results are drawn again, so the browser can return to it.
+    await page.setViewportSize({ width: 1280, height: 300 });
+    await page.evaluate(() => window.scrollTo(0, 250));
+    await page.locator("section").first().getByRole("link", { name: "details" }).first().evaluate((a) => (a as HTMLElement).click());
+    await expect(heading(page)).toHaveText(/^CVE-/);
+    await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
+    await page.goBack();
+    await expect(heading(page)).toBeFocused();
+    await expect(heading(page)).toHaveText("Check your devices");
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => scrollY)).toBe(250);
+  });
+
+  test("A4c. a lower-case CVE address opened directly takes no focus when it is replaced", async ({ page }) => {
+    await page.goto(`/#/cve/${ID.toLowerCase()}`);
+    await expect(page).toHaveURL(new RegExp(`${ID}$`));
+    await expect(page.getByTestId("cve-links")).toBeVisible();
+    expect(await page.evaluate(() => document.activeElement?.tagName)).toBe("BODY");
   });
 
   test("A5. focus stays on Add and on Check after use, and an empty version is not added", async ({ page }) => {
@@ -185,14 +210,29 @@ test.describe("with data", () => {
 
 test.describe("with a failed download", () => {
   test.use({ dataFiles: none });
-  for (const path of ["/", "/#/check", `/#/cve/${ID}`]) {
-    test(`A9. Try again on ${path} moves focus to the page heading`, async ({ page }) => {
+  for (const [path, name] of [["/", "Check one device"], ["/#/check", "Check your devices"], [`/#/cve/${ID}`, ID]] as const) {
+    test(`A9. Try again on ${path} moves focus to the heading above it and does not move the page`, async ({ page }) => {
+      await page.setViewportSize({ width: 375, height: 500 });
+      const heading = page.getByRole("heading", { name, exact: true });
       await page.goto(path);
       const retry = page.getByRole("button", { name: /^Try again/ }).first();
       await retry.focus();
+      const before = await page.evaluate(() => scrollY);
       await page.keyboard.press("Enter");
-      await expect(heading(page)).toBeFocused();
+      await expect(heading).toBeFocused();
       await expect(retry).toBeVisible(); // the download failed again
+      await expect(heading).toBeFocused();
+      expect(await page.evaluate(() => scrollY)).toBe(before);
+    });
+  }
+
+  for (const path of ["/#/check", `/#/cve/${ID}`]) {
+    test(`A10. Cancel on ${path} moves focus to the page heading`, async ({ page }) => {
+      await page.route("**/data/**", () => {}); // never answered
+      await page.goto(path);
+      await page.getByRole("button", { name: "Cancel" }).focus();
+      await page.keyboard.press("Enter");
+      await expect(page.getByRole("alert")).toContainText("cancelled");
       await expect(heading(page)).toBeFocused();
     });
   }
