@@ -1491,7 +1491,7 @@ const SOS_OVERRIDDEN: [id: string, entries: CnaAffected[], gaps: string[], affec
   ["CVE-2024-12806", SOS_12803, GAPS_12803, LISTED_12803],
   ["CVE-2024-40762", SOS_53704, GAPS_71_8, ["7.1.1-7058", "7.1.2-7019", "8.0.0-8035"]],
   ["CVE-2024-53704", SOS_53704, GAPS_71_8, ["7.1.1-7058", "7.1.2-7019", "8.0.0-8035"]],
-  ["CVE-2024-53705", SOS_53705, GAPS_71_8, ["7.0.1-5161", "7.1.1-7058", "7.1.2-7019", "8.0.0-8035"]],
+  ["CVE-2024-53705", SOS_53705, GAPS_71_8, ["6.5.4.15-117n", "7.0.1-5161", "7.1.1-7058", "7.1.2-7019", "8.0.0-8035"]],
   ["CVE-2024-53706", SOS_53706, GAPS_71, ["7.1.1-7058", "7.1.2-7019"]],
 ];
 test("N6: the SonicOS override rows are exactly the reviewed records, each a sonicwall.json row for the product", () => {
