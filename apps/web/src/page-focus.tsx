@@ -35,7 +35,8 @@ export function RouteFocus() {
   const left = useRef(new Map<string, number>()); // the place left, by path; in memory only
   useEffect(() => {
     const note = (e: MouseEvent) => {
-      byLink.current = e.target instanceof Element && e.target.closest("a") !== null;
+      // Only a link that opens a route in this tab: not another site or document, a download, or a new tab or window.
+      byLink.current = !(e.ctrlKey || e.metaKey || e.shiftKey) && e.target instanceof Element && e.target.closest('a[href^="#"]') !== null;
       if (byLink.current && shown.current !== null) left.current.set(shown.current, window.scrollY);
     };
     document.addEventListener("click", note, true); // Enter on a link is a click too
