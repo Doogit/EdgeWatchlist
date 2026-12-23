@@ -85,7 +85,6 @@ const NAMED = [
   "cisco-meraki-mv-firmware",
   "cisco-campus-gateway-software",
   "cisco-ise-passive-identity-connector",
-  "cisco-meraki-mx-firmware",
   "cisco-application-policy-infrastructure-controller-apic",
   "sonicos",
   "cisco-ios-xe-software",
@@ -105,17 +104,18 @@ const NAMED = [
 ];
 
 // 15 products added with no pattern by the ACKS alias follow-up (panel 2026-12-20): 158 -> 173, 78 -> 93.
-test("NP4: on the real catalog the list has 93 of 173 products, each truly unpatterned, held ones included", () => {
+// Meraki MX got a pattern (2026-12-22): 93 -> 92.
+test("NP4: on the real catalog the list has 92 of 173 products, each truly unpatterned, held ones included", () => {
   const files = realFiles();
   const all = files.flatMap((f) => (JSON.parse(f.text) as { products: { slug: string; version_pattern?: string | null }[] }).products);
   assert.equal(all.length, 173);
   const list = unpatternedProducts(files);
-  assert.equal(list.length, 93);
-  assert.equal(new Set(list.map((p) => p.slug)).size, 93);
+  assert.equal(list.length, 92);
+  assert.equal(new Set(list.map((p) => p.slug)).size, 92);
   const bySlug = new Map(all.map((p) => [p.slug, p]));
   for (const p of list) assert.ok(bySlug.get(p.slug)?.version_pattern == null, `${p.slug} has a pattern but is listed`);
   // independent count: every product with a pattern string is left out
-  assert.equal(all.filter((p) => typeof p.version_pattern === "string").length, 173 - 93);
+  assert.equal(all.filter((p) => typeof p.version_pattern === "string").length, 173 - 92);
   const slugs = new Set(list.map((p) => p.slug));
   for (const s of NAMED) assert.ok(slugs.has(s), `${s} missing from the no-pattern list`);
 });
