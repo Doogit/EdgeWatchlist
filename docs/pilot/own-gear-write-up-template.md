@@ -1,6 +1,6 @@
 # Own-gear run: write-up template
 
-**2026-12-22: the own-gear session is cut (D-49).** For the release-binary run that replaces it, copy only "Run" (without the device count), "Set A against the real published files" and "What these checks do not show" to `docs/pilot/YYYY-MM-DD-release-binary-run.md`. The rest of this file applies only if a run on real devices is held later.
+**2026-12-22: the own-gear session is cut (D-49).** For the release-binary run that replaces it, copy only "Run" (without the device count), "Set A against the real published files" and "What these checks do not show" to `docs/pilot/YYYY-MM-DD-release-binary-run.md`, and drop the sentence about Cisco not being published and the words about agreement counts. The rest of this file applies only if a run on real devices is held later.
 
 Copy this file to `docs/pilot/YYYY-MM-DD-own-gear.md` and fill it in after running the first tagged CLI on the maintainer's own devices (DECISIONS, "Local-first design": the 2026-12-04 own-gear line and its 2026-12-16 addition, which lists the fields below). The run is a dogfood check, not a pilot (D-49).
 
