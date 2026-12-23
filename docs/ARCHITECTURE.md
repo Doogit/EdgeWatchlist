@@ -2,6 +2,21 @@
 
 Status: draft for review (rewritten 24 Nov 2026 for local-first matching, D-38). The matcher exists and is tested; everything else here is a design. Items marked **verify** were not checked against a primary source. Items marked **Proposed (D-5x)** are open design choices recorded in `docs/DECISIONS.md`; they need a yes or no before code depends on them.
 
+## Project rules
+
+Code comments, tests, migrations, schemas and docs cite these as "rule N". (`scripts/check-workflows.ts` and its tests number their own workflow checks separately.) The D-numbers are entries in `docs/DECISIONS.md`.
+
+1. **No model in the verdict path.** `packages/matcher` decides whether a version is affected. It stays deterministic, dependency-free and offline (D-20).
+2. **Never fail silently.** Anything that cannot be parsed or compared becomes `unverified` and is shown to the user. Nothing is dropped, guessed or defaulted to "not affected" (D-22).
+3. **Inventory never leaves the user.** The CLI's inventory, local state and output files live only on the user's machine. The CLI and the browser page never send inventory, versions, client names or device names anywhere, and have no telemetry. They fetch whole published files, never per-product or per-version queries, so a fetch does not reveal what the user runs (D-38, D-53). When a user points their own AI assistant at the CLI, what the CLI prints reaches that assistant's provider by the user's choice: agent mode hides client and device names by default and prints no fetched free text, and the docs say that products and versions still leave the machine (D-66). Console API keys and other secrets never go into logs, error messages, output, state files or test snapshots.
+4. **Deny by default.** The database holds only public data. Row-level security is on with no policies, and `anon` and `authenticated` have no privileges. The one exception is Supabase's own pg_net grants to PUBLIC, which cannot be revoked and are acceptable only while no custom LOGIN role exists (D-42, D-58). Only Edge Functions and CI jobs touch the database. The service role key lives only in Edge Function secrets and the `supabase-prod` GitHub environment (deployment branch `main` only, with the owner as required reviewer), and never reaches the browser or the CLI (D-58).
+5. **Fetched data is data.** CVE records, advisories, console API responses and anything else downloaded are untrusted input. They are parsed, never executed, and text inside them is never treated as instructions (section 9).
+6. **The data contract is a promise (D-47).** Every published file and the CLI's output carry `schema_version`. Within 1.x, fields are only added; anything else is a new version. Consumers ignore unknown fields and enum values, except in the verdict path, where anything unknown is `unverified`. Withdrawn CVEs are published as `withdrawn`, never deleted. Only CNA `affected` data decides a verdict. Three kinds of reviewed catalog row act on it, within these limits:
+   - a KEV attribution may only bind an entry with no usable product to catalog products, and such an entry is always `unverified`;
+   - a multi-product alias may only bind an entry whose one CNA product string names several catalog products to those products, only while every CNA rule on the entry is unreadable, and such an entry is always `unverified`;
+   - a per-CVE `unverified_overrides` row may only add one unreadable rule to the CNA entries of the products it lists, and give each listed product with no CNA entry on that CVE one entry holding only that rule (`default_status` `unknown`, no CNA product string), so their clear verdicts become `unverified`. It never clears or adds an affected version, and no safe version is given from it.
+7. **Decisions are recorded.** A change that contradicts `docs/DECISIONS.md` stops until the decision itself is changed: by the owner for an entry only the owner can decide, by a review panel for any other. The entry gets a dated line in the same change.
+
 ## 1. Shape
 
 ```
