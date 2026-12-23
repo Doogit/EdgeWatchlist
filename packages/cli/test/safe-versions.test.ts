@@ -92,12 +92,14 @@ Deno.test("U4.8 (review r1 M1): a later_than version is never shown as the lowes
   assert.equal(cells(f)[2], "6.4.16");
 });
 
-Deno.test("U4.8 (review r1 S2): the coverage window and the table's own date are printed", async () => {
+// A row's as_of is when its product's data last changed, so it is not printed as the table's date.
+Deno.test("U4.8 (review r1 S2): the coverage window and the data date are printed, with no table date", async () => {
   const r = await safeVersions(await syncedStore(), fresh);
   const text = r.out.join("\n");
   assert.ok(text.includes("since 2024-01-01"), text);
   assert.ok(/plus KEV/.test(text), text);
-  assert.ok(text.includes("Table as of 2026-12-02T12:00:00Z"), text);
+  assert.ok(text.includes("Data as of "), text);
+  assert.ok(!text.includes("Table as of"), text);
 });
 
 Deno.test("U4.8 (review r1 S2): the coverage window is fetched text and is escaped", async () => {
@@ -194,15 +196,15 @@ Deno.test("U4.8 (-): control characters in product, train and version are escape
   assert.equal(r.out.filter((l) => l.startsWith("forti")).length, 1, "a newline in the data adds no line");
 });
 
-Deno.test("U4.8 (review r2 N2): the table date is the earliest instant, and a bad as_of is an unstated date", async () => {
+Deno.test("U4.8 (review r2 N2): the after-the-data warning reads the earliest as_of by instant, and a bad as_of gives none", async () => {
   const base = sample.safeVersions().rows[1];
-  const a = { ...base, train: "1.0", as_of: "2026-12-02T08:00:00Z" };
-  const b = { ...base, train: "2.0", as_of: "2026-12-02T10:00:00+05:00" };
-  const r = await safeVersions(await storeWith([a, b]), fresh);
-  assert.ok(r.out.join("\n").includes("Table as of 2026-12-02T10:00:00+05:00."), r.out.join("\n"));
-  for (const bad of ["", "yesterday"]) {
-    const r2 = await safeVersions(await storeWith([{ ...a, as_of: bad }]), fresh);
-    assert.ok(r2.out.join("\n").includes("Table as of an unstated date."), r2.out.join("\n"));
+  // The limit is 2026-12-03T12:00Z. By instant `current` (09:00Z) is the earliest; as text `ahead` sorts first.
+  const ahead = { ...base, train: "1.0", as_of: "2026-12-03T13:00:00Z" };
+  const current = { ...base, train: "2.0", as_of: "2026-12-03T14:00:00+05:00" };
+  for (const rows of [[ahead, current], [{ ...ahead, as_of: "" }], [{ ...ahead, as_of: "yesterday" }]]) {
+    const text = (await safeVersions(await storeWith(rows), fresh)).out.join("\n");
+    assert.ok(!text.includes("Warning:"), text);
+    assert.ok(!text.includes("unstated date."), text);
   }
 });
 
@@ -249,13 +251,14 @@ Deno.test("U4.8 (review r3 N2): rows that print the same are a repeated pair and
   for (const l of t2) assert.equal(cells(l)[4], "unknown", l);
 });
 
-Deno.test("U4.8 (review r3 N3): a table more than 24 hours older than the data carries a warning", async () => {
+Deno.test("U4.8 (review r3 N3): an as_of long before the data gives no warning and no date", async () => {
   const old = await storeWith(sample.safeVersions().rows.map((r: Json) => ({ ...r, as_of: "2025-01-01T00:00:00Z" })));
   const r = await safeVersions(old, fresh);
   assert.equal(r.exitCode, 0);
-  assert.ok(r.out.join("\n").includes("Warning: the table is more than 24 hours older than the data"), r.out.join("\n"));
-  const ok = await safeVersions(await syncedStore(), fresh);
-  assert.ok(!ok.out.join("\n").includes("Warning:"), ok.out.join("\n"));
+  const text = r.out.join("\n");
+  assert.ok(!text.includes("Warning:"), text);
+  assert.ok(!text.includes("2025-01-01"), text);
+  assert.ok(!text.includes("stopped being rebuilt"), text);
 });
 
 Deno.test("U4.8 (review r4 N1): a leading or trailing space and invisible fillers cannot hide a repeated pair", async () => {

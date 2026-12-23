@@ -90,10 +90,13 @@ export async function clientFileName(client: string | null): Promise<string> {
   return `${slug || "client"}-${hash}`;
 }
 
-/** ARCHITECTURE 5.1. A `later_than` hint holds only for the device's own release line. */
+/** The words for a `later_than` bound: the record names no fixed version, and a later one may still be affected. */
+export const listedUpTo = (version: string): string => `listed up to ${version}; check the advisory for a fixed version`;
+
+/** ARCHITECTURE 5.1. */
 export function fixText(fix: CheckFix | null): string {
   if (fix === null) return "";
-  return fix.kind === "first_fixed" ? `fixed in ${fix.version}` : `fixed in a version after ${fix.version} in this release line`;
+  return fix.kind === "first_fixed" ? `fixed in ${fix.version}` : listedUpTo(fix.version);
 }
 
 /** Two clients give one output file name (ARCHITECTURE 4.3). The message names no client. */

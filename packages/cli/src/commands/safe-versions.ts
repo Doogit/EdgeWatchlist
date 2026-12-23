@@ -45,8 +45,8 @@ function windowText(coverage: unknown): string {
   return `CVEs published since ${since}${c.plus_kev === true ? ", plus KEV" : ""}`;
 }
 
-// The table's own date: the earliest row as_of by instant (rows may differ). A missing or malformed
-// value makes the date unstated.
+// A row's as_of is the newest change to one of its product's CVE records, not when the table was built, so an old one
+// says nothing and the date is not printed. This is the earliest row as_of by instant; a missing or malformed value gives null.
 function earliestAsOf(rows: Row[]): string | null {
   const dates = rows.map((r) => (r as { as_of?: unknown }).as_of);
   const ok = (d: unknown): d is string => typeof d === "string" && RFC3339.test(d) && !Number.isNaN(Date.parse(d));
@@ -54,19 +54,7 @@ function earliestAsOf(rows: Row[]): string | null {
   return [...dates].sort((a, b) => Date.parse(a) - Date.parse(b))[0];
 }
 
-const tableDate = (rows: Row[]): string => {
-  const d = earliestAsOf(rows);
-  return d === null ? "an unstated date" : show(d);
-};
-
-// The index's last_ingest_at only tells that ingest went on; a table far older than it may have
-// stopped being rebuilt (checked here, not a refusal: the date is printed either way).
-function tableLags(rows: Row[], dataAt: string): boolean {
-  const d = earliestAsOf(rows);
-  return d !== null && Date.parse(dataAt) - Date.parse(d) > 24 * 3600 * 1000;
-}
-
-// The other direction: a table dated well after the data it claims to describe.
+// A table dated well after the data it claims to describe (a warning, not a refusal).
 function tableAhead(rows: Row[], dataAt: string): boolean {
   const d = earliestAsOf(rows);
   return d !== null && Date.parse(d) - Date.parse(dataAt) > 24 * 3600 * 1000;
@@ -134,10 +122,7 @@ export async function safeVersions(
   const lines = table.map((t) => `${t.slice(0, 5).map((c, i) => c + " ".repeat(width[i] - Array.from(c).length)).join("  ")}  ${t[5]}`);
   const out = [
     "Per product and release train: the lowest version with no listed CVE.",
-    `Window: ${windowsDiffer(rows, r.data.coverage) ? "the window differs between rows" : windowText(r.data.coverage)}. Table as of ${tableDate(rows)}. Data as of ${r.index.status.last_ingest_at}.`,
-    ...(tableLags(rows, r.index.status.last_ingest_at)
-      ? ["Warning: the table is more than 24 hours older than the data; it may have stopped being rebuilt."]
-      : []),
+    `Window: ${windowsDiffer(rows, r.data.coverage) ? "the window differs between rows" : windowText(r.data.coverage)}. Data as of ${r.index.status.last_ingest_at}.`,
     ...(tableAhead(rows, r.index.status.last_ingest_at)
       ? ["Warning: the table is dated more than 24 hours after the data; its date cannot be trusted."]
       : []),

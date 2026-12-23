@@ -762,12 +762,10 @@ Deno.test("U4.7 D-48 (+): a product not in the catalog carries the issue link, w
   assert.equal(ISSUE_URL, "https://github.com/Doogit/EdgeWatchlist/issues/new?template=product-not-in-catalog.md");
 });
 
-Deno.test("U4.7 (+) ARCHITECTURE 5.1: a later_than hint says the fix is in this release line", () => {
+Deno.test("U4.7 (+) ARCHITECTURE 5.1: a later_than hint names no fixed version", () => {
   assert.equal(fixText(null), "");
-  assert.match(fixText({ kind: "first_fixed", version: "7.2.6" }), /7\.2\.6/);
-  const t = fixText({ kind: "later_than", version: "7.2.14" });
-  assert.match(t, /7\.2\.14/);
-  assert.match(t, /in this release line/);
+  assert.equal(fixText({ kind: "first_fixed", version: "7.2.6" }), "fixed in 7.2.6");
+  assert.equal(fixText({ kind: "later_than", version: "7.2.14" }), "listed up to 7.2.14; check the advisory for a fixed version");
 });
 
 Deno.test("U4.7 (+) CSV: a header row, one line per row and input row, schema_version on each line", async () => {
@@ -1216,7 +1214,7 @@ Deno.test("U4.7 r1 C-S3 K-S2 (+) csv-spec 7: BOM, CRLF, the column order, fix te
     assert.equal(cells.priority_reasons, row.priority_reasons.join(" "));
     assert.equal(cells.priority, row.priority);
     assert.equal(cells.data_seq, String((f.json as Json).data.seq));
-    if (cells.fix.startsWith("fixed in ")) withFix++;
+    if (cells.fix !== "") withFix++;
     if (cells.priority_reasons.includes(" ")) withReasons++;
   }
   assert.equal(lines.length, rows.length + (f.json as Json).input_rows.length + 1);
@@ -1272,7 +1270,7 @@ Deno.test("U4.7 r1 K-S3 (+): an ambiguous product is an input row (no issue link
   assert.equal(amb.issue_url, undefined);
   assert.ok(!j.devices.some((d: Json) => d.device === "amb-1"));
   const row = j.rows.find((x: Json) => x.cve !== null);
-  assert.match(row.fix_text, /^fixed in /);
+  assert.match(row.fix_text, /^listed up to 7\.2\.14; /);
   assert.equal(typeof row.priority_label, "string");
   assert.ok(row.priority_label.length > 0);
 });

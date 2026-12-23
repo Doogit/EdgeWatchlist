@@ -20,6 +20,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
 import { fixOf } from "../packages/cli/src/check.ts";
+import { listedUpTo } from "../packages/cli/src/output.ts";
 import { pickContainerCvss } from "../packages/display/src/cvss.ts";
 import { comparePriority, priority } from "../packages/display/src/priority.ts";
 import type { CveSignals, PriorityResult } from "../packages/display/src/priority.ts";
@@ -391,7 +392,7 @@ function cliSample(files: CatalogFile[], signals: Map<string, CveSignals>): Obj 
       reason: v.reason,
       note: v.note ?? null,
       fix,
-      fix_text: fix === null ? "" : fix.kind === "first_fixed" ? `fixed in ${fix.version}` : `fixed in a version after ${fix.version} in this release line`,
+      fix_text: fix === null ? "" : fix.kind === "first_fixed" ? `fixed in ${fix.version}` : listedUpTo(fix.version),
       priority: pr.level,
       priority_label: pr.level,
       priority_reasons: pr.priority_reasons,
