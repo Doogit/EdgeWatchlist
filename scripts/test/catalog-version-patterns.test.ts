@@ -1389,7 +1389,7 @@ test("N6 evaluate: CVE-2023-50179 fortiadc 7.2.6 stays affected with the overrid
 const sonicwallOverrides =
   (JSON.parse(readFileSync(`${vendorsDir}/sonicwall.json`, "utf8")) as { unverified_overrides?: { cve_id: string; products: string[] }[] })
     .unverified_overrides ?? [];
-const swOverridden = (id: string) => sonicwallOverrides.some((r) => r.cve_id === id && r.products.includes("sonicwall-email-security"));
+const swOverridden = (id: string, slug = "sonicwall-email-security") => sonicwallOverrides.some((r) => r.cve_id === id && r.products.includes(slug));
 const swes = (...versions: string[]): CnaAffected[] => [
   { vendor: "SonicWall", product: "Email Security", defaultStatus: "unknown", versions: versions.map((version) => ({ status: "affected", version })) },
 ];
@@ -1448,8 +1448,9 @@ test("N5-why: CVE-2026-3468 sonicwall-email-security 10.0.35 is not_listed if ac
 const SWES_2021 = swes("10.0.9 and earlier");
 const SWES_OVERRIDDEN = ["CVE-2021-20021", "CVE-2021-20022", "CVE-2021-20023"];
 test("N6: the SonicWall Email Security override rows are exactly the reviewed records, each a sonicwall.json row for the product", () => {
-  assert.deepEqual(sonicwallOverrides.map((r) => r.cve_id).sort(), SWES_OVERRIDDEN);
-  for (const r of sonicwallOverrides) assert.deepEqual(r.products, ["sonicwall-email-security"]);
+  const rows = sonicwallOverrides.filter((r) => r.products.includes("sonicwall-email-security"));
+  assert.deepEqual(rows.map((r) => r.cve_id).sort(), SWES_OVERRIDDEN);
+  for (const r of rows) assert.deepEqual(r.products, ["sonicwall-email-security"]);
 });
 for (const id of SWES_OVERRIDDEN)
   for (const version of ["10.0.9.6000", "10.0.9.6103", "10.0.36.8557"])
@@ -1464,6 +1465,48 @@ test("N6 evaluate: CVE-2021-20021 sonicwall-email-security 10.0.8.1000 stays aff
   assert.equal(swOverridden("CVE-2021-20021"), true, "override row");
   assert.equal(emailVerdict("CVE-2021-20021", SWES_2021, "10.0.8.1000").status, "affected");
 });
+
+// SonicOS override rows (panel 2026-12-22): these records list one exact build of 7.1.2 or 8.0.0, so without the row the
+// other builds of that release, and later 7.1.1 builds, read not_listed below a build the record calls affected. The
+// CVE-2024-12803 family also leaves out the "7.1.1-7058 and older" bound its sibling CVE-2024-53705 states.
+// SonicOS has no version_pattern yet, so every version is unverified today; ANY stands in for one here.
+const sonicos = (...versions: string[]): CnaAffected[] => [
+  { vendor: "SonicWall", product: "SonicOS", defaultStatus: "unknown", versions: versions.map((version) => ({ status: "affected", version })) },
+];
+const sonicosVerdict = (id: string, entries: CnaAffected[], version: string, override = swOverridden(id, "sonicos")) => {
+  const normalized = entries.map((a) => normalizeEntry(a, { filedByVendor: true, override }));
+  return evaluate(normalized, { version, versionPattern: ANY }).status;
+};
+const SOS_12803 = sonicos("6.5.4.15-117n and older versions", "7.0.1-5161 and older version", "7.1.2-7019", "8.0.0-8035");
+const SOS_53704 = sonicos("7.1.1-7058 and older versions", "7.1.2-7019", "8.0.0-8035");
+const SOS_53705 = sonicos("6.5.4.15-117n and older versions", "7.0.1-5161 and older versions", "7.1.1-7058 and older versions", "7.1.2-7019", "8.0.0-8035");
+const SOS_53706 = sonicos("7.1.1-7058 and older versions", "7.1.2-7019");
+const GAPS_71 = ["7.1.1-7059", "7.1.2-7018"];
+const GAPS_71_8 = [...GAPS_71, "8.0.0-8030", "8.0.0-8036"];
+const GAPS_12803 = ["7.1.0-7000", "7.1.1-7040", "7.1.1-7058", ...GAPS_71_8];
+const LISTED_12803 = ["6.5.4.15-117n", "7.0.1-5161", "7.1.2-7019", "8.0.0-8035"];
+const SOS_OVERRIDDEN: [id: string, entries: CnaAffected[], gaps: string[], affected: string[]][] = [
+  ["CVE-2024-12803", SOS_12803, GAPS_12803, LISTED_12803],
+  ["CVE-2024-12805", SOS_12803, GAPS_12803, LISTED_12803],
+  ["CVE-2024-12806", SOS_12803, GAPS_12803, LISTED_12803],
+  ["CVE-2024-40762", SOS_53704, GAPS_71_8, ["7.1.1-7058", "7.1.2-7019", "8.0.0-8035"]],
+  ["CVE-2024-53704", SOS_53704, GAPS_71_8, ["7.1.1-7058", "7.1.2-7019", "8.0.0-8035"]],
+  ["CVE-2024-53705", SOS_53705, GAPS_71_8, ["7.0.1-5161", "7.1.1-7058", "7.1.2-7019", "8.0.0-8035"]],
+  ["CVE-2024-53706", SOS_53706, GAPS_71, ["7.1.1-7058", "7.1.2-7019"]],
+];
+test("N6: the SonicOS override rows are exactly the reviewed records, each a sonicwall.json row for the product", () => {
+  const rows = sonicwallOverrides.filter((r) => r.products.includes("sonicos"));
+  assert.deepEqual(rows.map((r) => r.cve_id).sort(), SOS_OVERRIDDEN.map(([id]) => id));
+  for (const r of rows) assert.deepEqual(r.products, ["sonicos"]);
+});
+for (const [id, entries, gaps, affected] of SOS_OVERRIDDEN)
+  test(`N6 evaluate: ${id} sonicos: versions the data leaves out are unverified with the override row (not_listed without it); listed ones stay affected`, () => {
+    for (const version of gaps) {
+      assert.equal(sonicosVerdict(id, entries, version, false), "not_listed", `${version} without the row`);
+      assert.equal(sonicosVerdict(id, entries, version), "unverified", version);
+    }
+    for (const version of affected) assert.equal(sonicosVerdict(id, entries, version), "affected", version);
+  });
 
 test("N4b: the catalog lint accepts version_pattern as a product key", () => {
   const files = VENDORS.map((v) => {
