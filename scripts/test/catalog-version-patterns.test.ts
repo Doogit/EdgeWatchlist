@@ -18,6 +18,7 @@ interface Product {
   slug: string;
   version_pattern?: string | null;
   version_hint?: string | null;
+  partial_exact_lists?: boolean;
   aliases: { source: string; vendor: string; product: string }[];
 }
 
@@ -575,6 +576,18 @@ PATTERNS.push(
     ["10.0.35", "9.2.1.1000", "10.1.0.1000", "v10.0.35.8405", "10.0.35.8405-1", "10.0.100.1", "10.0.35.123456"], ["9.x"]),
 );
 
+// Cisco Meraki MX (2026-12-22): the records write two-part releases bare (16.2) and three-part ones with the prefix
+// (MX 18.211.2), under defaultStatus unknown, and list only some releases. The pattern is safe only together with the
+// partial_exact_lists flag, which makes every unlisted version unverified: "MX1" below pins the two together.
+PATTERNS.push({
+  slug: "cisco-meraki-mx-firmware",
+  pattern: String.raw`^(MX )?\d{2}\.\d{1,3}(\.\d{1,3})?$`,
+  hint: "Type MX and a space before a three-part version, for example MX 18.211.2. Type a two-part version without the MX, for example 16.2. Any release the records do not list shows as unverified.",
+  real: ["16.2", "17.6", "19.1"],
+  record: ["16.2", "17.10", "MX 18.211.2", "18.211.2", "MX 26.1.6", "18.107.12"],
+  reject: ["MX18.211.2", "MX", "MX 18", "18", "18.211.2.1", "MR 33.1.2", "-16-2", ".16.6", "-3", "wired-18-211-2"],
+});
+
 const PATTERN_SLUGS = new Set(PATTERNS.map((c) => c.slug));
 const compiled = (c: PatternCase) => new RegExp(c.pattern);
 
@@ -657,9 +670,15 @@ test("P7: pfSense vendor notes explain the third-party package-version records f
   );
 });
 
-// Fireware OS hold: three own-filer records use a bare exact version as a range start under defaultStatus
-// unaffected, so later builds in that train would come out not_affected; the pattern waits for a matcher fix.
-test("N2b: Fireware OS has no version_pattern (own-filer exact-start records under defaultStatus unaffected)", () => {
+// Fireware OS hold (reviewed 2026-12-22): the matcher now reads the exact-start records this first waited for, but every
+// train would still be cleared somewhere by silence or by a doubtful row, not by a statement about that train:
+// - 12.x: CVE-2026-133523 names only 2025.1 up to 2026.5, so 12.x clears only through defaultStatus unaffected. Other
+//   records with that bound name 12.x too. CVE-2026-13368 marks 12.0 up to 12.12.1 unaffected, where records with the
+//   same bounds mark it affected.
+// - 2025.x and 2026.x: five records published from 2025-09-15 on (CVE-2025-1547, -4106, -6946, -6947, -6999) name only
+//   12.x, so these trains clear only through the default.
+// - 11.x: most records do not name it and clear it only through the default.
+test("N2b: Fireware OS has no version_pattern (every train is cleared by some record that does not name it)", () => {
   assert.ok(get("fireware-os").version_pattern == null);
 });
 
@@ -678,8 +697,8 @@ const HINTS: Record<string, string> = {
 };
 for (const c of PATTERNS) if (c.hint) HINTS[c.slug] = c.hint;
 // Held in U2.4e (no pattern, no hint), one reason each:
-// - cisco-application-policy-infrastructure-controller-apic and cisco-meraki-mx-firmware: a pattern would turn
-//   labelled rows (CVE-2024-20478, CVE-2024-20509) into not_listed, a D-63 failure.
+// - cisco-application-policy-infrastructure-controller-apic: a pattern would turn a labelled row (CVE-2024-20478) into
+//   not_listed, a D-63 failure.
 // - cisco-ios-xr-software: XR two-digit maintenance releases (6.6.25 is a maintenance of 6.6.2) order wrongly against
 //   range bounds; needs a Cisco XR ordering rule in the matcher.
 // - cisco-meraki-mr-wireless-access-points-software, cisco-meraki-mv-firmware, cisco-campus-gateway-software: records
@@ -763,7 +782,6 @@ const HELD_NO_PATTERN = [
   "cisco-meraki-mv-firmware",
   "cisco-campus-gateway-software",
   "cisco-ise-passive-identity-connector",
-  "cisco-meraki-mx-firmware",
   "cisco-application-policy-infrastructure-controller-apic",
   "cisco-ios-xe-software",
   "cisco-catalyst-sd-wan-manager",
@@ -781,7 +799,6 @@ const EMPTY_HINTS = [
   "fortianalyzer",
   "cisco-secure-firewall-threat-defense-ftd-software",
   "cisco-secure-firewall-management-center-fmc",
-  "cisco-meraki-mx-firmware",
   "unifi-network-application",
 ];
 
@@ -807,13 +824,13 @@ for (const c of PATTERNS.filter((c) => c.hint))
       assert.ok(knownTokens.has(t), `${c.slug} hint token ${JSON.stringify(t)} is not an accepted, rejected or mentioned example`);
   });
 
-// P6 also holds the empty-on-purpose hints (7: Meraki MR left the list when it was held in U2.4e; the UniFi gateway products and SonicOS got a hint); null or absent, as the lint rejects an empty string.
-test("P6: the 44 U2.4e products, QuMagie, QTS, FortiPortal, SMA 100, FortiWeb, FortiADC, SonicWall Email Security, SonicOS, the 17 Ubiquiti ones and the 12 earlier ones carry a pattern; the 27 held products carry none; 7 hints stay empty", () => {
-  assert.equal(PATTERNS.length, 81);
-  assert.equal(new Set(PATTERNS.map((c) => c.slug)).size, 81);
-  assert.equal(HELD_NO_PATTERN.length, 27);
+// P6 also holds the empty-on-purpose hints (6: Meraki MR left the list when it was held in U2.4e; the UniFi gateway products, Meraki MX and SonicOS got a hint); null or absent, as the lint rejects an empty string.
+test("P6: the 44 U2.4e products, QuMagie, QTS, FortiPortal, SMA 100, FortiWeb, FortiADC, SonicWall Email Security, Meraki MX, SonicOS, the 17 Ubiquiti ones and the 12 earlier ones carry a pattern; the 26 held products carry none; 6 hints stay empty", () => {
+  assert.equal(PATTERNS.length, 82);
+  assert.equal(new Set(PATTERNS.map((c) => c.slug)).size, 82);
+  assert.equal(HELD_NO_PATTERN.length, 26);
   for (const c of PATTERNS) assert.equal(typeof get(c.slug).version_pattern, "string", `${c.slug} has no pattern`);
-  assert.equal(new Set(EMPTY_HINTS).size, 7);
+  assert.equal(new Set(EMPTY_HINTS).size, 6);
   for (const slug of EMPTY_HINTS) assert.ok(get(slug).version_hint == null, `${slug} hint should be empty`);
 });
 
@@ -907,6 +924,36 @@ test("N5 evaluate: CVE-2021-28799 hybrid-backup-sync v3.0.210410 is affected (3.
 test("N5 evaluate: CVE-2021-28799 hybrid-backup-sync v3.0.210412 over-reports as affected", () => {
   assert.equal(verdictOf(HBS_28799, "hybrid-backup-sync", "v3.0.210412"), "affected");
 });
+
+// Meraki MX (2026-12-22), real entries from u2-10d-cves.json, normalised the way ingest does it: filed by Cisco, with the
+// product's own partial_exact_lists value. A listed release is affected; anything else is unverified, never cleared.
+// The label for CVE-2024-20509 says 18.107.12 is affected and 18.107.13 is fixed, and its values are junk (-16-2, -3).
+const u210d = JSON.parse(readFileSync(`${repoRoot}packages/matcher/fixtures/u2-10d-cves.json`, "utf8")) as {
+  id: string;
+  affected: CnaAffected[];
+}[];
+for (const [id, version, want] of [
+  ["CVE-2026-76463", "MX 18.211.2", "affected"],
+  ["CVE-2026-76463", "16.2", "affected"],
+  ["CVE-2026-76463", "18.211.2", "unverified"],
+  ["CVE-2026-76463", "MX 18.211.3", "unverified"],
+  ["CVE-2026-76463", "MX 16.2", "unverified"],
+  ["CVE-2025-20212", "18.107.12", "unverified"],
+  ["CVE-2024-20509", "18.107.12", "unverified"],
+  ["CVE-2024-20509", "18.107.13", "unverified"],
+  ["CVE-2024-20509", "16.2", "unverified"],
+] as const)
+  test(`MX1: ${id} Meraki MX ${version} is ${want} under the catalog pattern and flag`, () => {
+    const mx = get("cisco-meraki-mx-firmware");
+    assert.equal(typeof mx.version_pattern, "string", "version_pattern not set");
+    assert.equal(mx.partial_exact_lists, true, "the pattern is only safe with partial_exact_lists");
+    // the pattern accepts the version, so an unverified comes from the record, not from a rejecting pattern
+    assert.ok(new RegExp(mx.version_pattern as string).test(version), `pattern accepts ${version}`);
+    const affected = u210d.find((r) => r.id === id)?.affected.filter((a) => a.product === "Cisco Meraki MX Firmware") ?? [];
+    assert.equal(affected.length, 1, `${id} has one Meraki MX entry`);
+    const entries = affected.map((a) => normalizeEntry(a, { filedByVendor: true, partialList: mx.partial_exact_lists }));
+    assert.equal(evaluate(entries, { version, versionPattern: mx.version_pattern }).status, want);
+  });
 
 // Ubiquiti pins, real entries copied from the hosted records (CVE data is parsed, never run). Each version is
 // accepted by the product's pattern, so the verdict comes from the record, not from a missing or rejecting pattern.
