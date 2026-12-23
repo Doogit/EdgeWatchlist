@@ -1,5 +1,7 @@
 # Own-gear run: write-up template
 
+**2026-12-22: the own-gear session is cut (D-49).** For the release-binary run that replaces it, copy only "Run" (without the device count), "Set A against the real published files" and "What these checks do not show" to `docs/pilot/YYYY-MM-DD-release-binary-run.md`. The rest of this file applies only if a run on real devices is held later.
+
 Copy this file to `docs/pilot/YYYY-MM-DD-own-gear.md` and fill it in after running the first tagged CLI on the maintainer's own devices (DECISIONS, "Local-first design": the 2026-12-04 own-gear line and its 2026-12-16 addition, which lists the fields below). The run is a dogfood check, not a pilot (D-49).
 
 **This file is public.** It holds counts and defects only. It never holds a version, train, model, hostname, client or device name, IP or MAC address, or serial number. The raw inventory CSV, the CLI's output files and the per-device check list stay on the maintainer's machine, in the CLI's own folders, outside the repo (D-38).

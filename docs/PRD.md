@@ -101,7 +101,7 @@ There is no revenue target. These are the measures instead.
 | Records for supported vendors that normalise fully | 98% or more over a rolling 30 days | `affected_entries.has_unparsed` |
 | Missed-CVE rate per vendor (D-45) | Reported with an interval and the checked count; vendors below the minimum count are "unvalidated". 95% agreement is reported, not a launch gate | Labelled set of 30 to 40 records in CI from Phase 2, grown by Phase 7 |
 | Time from CVE List publication to published data | Under 60 minutes at the 95th percentile (D-11) | `publish_log`: the deltaLog time of each change against the time it reached a published file; ingest lag and publish lag measured separately |
-| Pilot use (D-49) | None. The external pilot is skipped (owner, 2026-12-07); replaced by the owner's own-gear session plus U4.20: each labelled pair run through the CLI, and a catalog-generated inventory checked by invariants only (D-49, 2026-12-16) | Launch notes (U7.5) state there was no external pilot |
+| Pilot use (D-49) | None. The external pilot is skipped (owner, 2026-12-07); replaced by one labelled-set run with the first release binary against the live published files (2026-12-22), plus U4.20: each labelled pair run through the CLI, and a catalog-generated inventory checked by invariants only (D-49, 2026-12-16) | Launch notes (U7.5) state there was no external pilot and no check against a real device |
 | Downloads (D-49) | Reported, no target | GitHub release download counts for the CLI; no data-file counts, no IP addresses on our side |
 | `not_listed` per device | Reported, no target | CLI output counts (D-21) |
 | Noise removed | Reported, no target | Share of product-level CVEs that are `not_affected` for the device |
