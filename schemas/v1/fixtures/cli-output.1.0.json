@@ -68,7 +68,7 @@
         "kind": "later_than",
         "version": "7.2.14"
       },
-      "fix_text": "fixed in a version after 7.2.14 in this release line",
+      "fix_text": "listed up to 7.2.14; check the advisory for a fixed version",
       "priority": "track",
       "priority_label": "track",
       "priority_reasons": [],
@@ -94,7 +94,7 @@
         "kind": "later_than",
         "version": "7.2.13"
       },
-      "fix_text": "fixed in a version after 7.2.13 in this release line",
+      "fix_text": "listed up to 7.2.13; check the advisory for a fixed version",
       "priority": "track",
       "priority_label": "track",
       "priority_reasons": [],
@@ -120,7 +120,7 @@
         "kind": "later_than",
         "version": "7.2.13"
       },
-      "fix_text": "fixed in a version after 7.2.13 in this release line",
+      "fix_text": "listed up to 7.2.13; check the advisory for a fixed version",
       "priority": "track",
       "priority_label": "track",
       "priority_reasons": [],
@@ -146,7 +146,7 @@
         "kind": "later_than",
         "version": "7.2.13"
       },
-      "fix_text": "fixed in a version after 7.2.13 in this release line",
+      "fix_text": "listed up to 7.2.13; check the advisory for a fixed version",
       "priority": "track",
       "priority_label": "track",
       "priority_reasons": [],
@@ -172,7 +172,7 @@
         "kind": "later_than",
         "version": "7.2.14"
       },
-      "fix_text": "fixed in a version after 7.2.14 in this release line",
+      "fix_text": "listed up to 7.2.14; check the advisory for a fixed version",
       "priority": "track",
       "priority_label": "track",
       "priority_reasons": [],
@@ -198,7 +198,7 @@
         "kind": "later_than",
         "version": "7.2.13"
       },
-      "fix_text": "fixed in a version after 7.2.13 in this release line",
+      "fix_text": "listed up to 7.2.13; check the advisory for a fixed version",
       "priority": "track",
       "priority_label": "track",
       "priority_reasons": [],
@@ -224,7 +224,7 @@
         "kind": "later_than",
         "version": "7.2.13"
       },
-      "fix_text": "fixed in a version after 7.2.13 in this release line",
+      "fix_text": "listed up to 7.2.13; check the advisory for a fixed version",
       "priority": "track",
       "priority_label": "track",
       "priority_reasons": [],
@@ -250,7 +250,7 @@
         "kind": "later_than",
         "version": "7.2.13"
       },
-      "fix_text": "fixed in a version after 7.2.13 in this release line",
+      "fix_text": "listed up to 7.2.13; check the advisory for a fixed version",
       "priority": "schedule",
       "priority_label": "schedule",
       "priority_reasons": [
@@ -278,7 +278,7 @@
         "kind": "later_than",
         "version": "7.2.13"
       },
-      "fix_text": "fixed in a version after 7.2.13 in this release line",
+      "fix_text": "listed up to 7.2.13; check the advisory for a fixed version",
       "priority": "schedule",
       "priority_label": "schedule",
       "priority_reasons": [
@@ -306,7 +306,7 @@
         "kind": "later_than",
         "version": "7.2.13"
       },
-      "fix_text": "fixed in a version after 7.2.13 in this release line",
+      "fix_text": "listed up to 7.2.13; check the advisory for a fixed version",
       "priority": "track",
       "priority_label": "track",
       "priority_reasons": [],
@@ -332,7 +332,7 @@
         "kind": "later_than",
         "version": "7.2.13"
       },
-      "fix_text": "fixed in a version after 7.2.13 in this release line",
+      "fix_text": "listed up to 7.2.13; check the advisory for a fixed version",
       "priority": "schedule",
       "priority_label": "schedule",
       "priority_reasons": [
@@ -360,7 +360,7 @@
         "kind": "later_than",
         "version": "7.2.14"
       },
-      "fix_text": "fixed in a version after 7.2.14 in this release line",
+      "fix_text": "listed up to 7.2.14; check the advisory for a fixed version",
       "priority": "schedule",
       "priority_label": "schedule",
       "priority_reasons": [
@@ -388,7 +388,7 @@
         "kind": "later_than",
         "version": "7.2.13"
       },
-      "fix_text": "fixed in a version after 7.2.13 in this release line",
+      "fix_text": "listed up to 7.2.13; check the advisory for a fixed version",
       "priority": "act",
       "priority_label": "act",
       "priority_reasons": [
@@ -418,7 +418,7 @@
         "kind": "later_than",
         "version": "7.2.14"
       },
-      "fix_text": "fixed in a version after 7.2.14 in this release line",
+      "fix_text": "listed up to 7.2.14; check the advisory for a fixed version",
       "priority": "track",
       "priority_label": "track",
       "priority_reasons": [],
