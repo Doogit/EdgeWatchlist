@@ -8,9 +8,9 @@ CVE-2023-47219	qnap	qumagie	2.2.1	not_affected	not_affected	outside every affect
 CVE-2023-51366	qnap	qts	QTS 5.1.5.2645 build 20240116	affected	unverified	version format not recognised
 CVE-2023-51366	qnap	qts	QTS 5.1.6.2722 build 20240402	not_affected	unverified	version format not recognised
 CVE-2023-51366	qnap	quts-hero	QuTS hero h5.1.5.2647 build 20240118	affected	unverified	version pattern not set
-CVE-2024-12805	sonicwall	sonicos	6.5.4.15-117n	affected	unverified	version pattern not set
-CVE-2024-12805	sonicwall	sonicos	7.0.1-5161	affected	unverified	version pattern not set
-CVE-2024-12805	sonicwall	sonicos	7.0.1-5165	not_affected	unverified	version pattern not set
+CVE-2024-12805	sonicwall	sonicos	6.5.4.15-117n	affected	affected	<= 6.5.4.15-117
+CVE-2024-12805	sonicwall	sonicos	7.0.1-5161	affected	affected	<= 7.0.1-5161
+CVE-2024-12805	sonicwall	sonicos	7.0.1-5165	not_affected	not_listed	outside every stated version; vendor declared no default
 CVE-2024-13086	qnap	qts	QTS 5.1.8.2823 build 20240712	affected	unverified	version format not recognised
 CVE-2024-13086	qnap	qts	QTS 5.2.0.2851 build 20240808	not_affected	not_affected	outside every affected range; vendor default is unaffected
 CVE-2024-13086	qnap	quts-hero	QuTS hero h5.1.8.2823 build 20240712	affected	unverified	version pattern not set
@@ -30,7 +30,7 @@ CVE-2024-20509	cisco	cisco-meraki-mx-firmware	18.107.13	not_affected	unverified	
 CVE-2024-21905	qnap	qts	QTS 5.1.2.2533 build 20230926	affected	unverified	version format not recognised
 CVE-2024-21905	qnap	quts-hero	QuTS hero h5.1.2.2534 build 20230927	affected	unverified	version pattern not set
 CVE-2024-21905	qnap	quts-hero	QuTS hero h5.1.3.2578 build 20231110	not_affected	unverified	version pattern not set
-CVE-2024-22397	sonicwall	sonicos	7.1.1-7047	affected	unverified	version pattern not set
+CVE-2024-22397	sonicwall	sonicos	7.1.1-7047	affected	affected	<= 7.1.1-7047
 CVE-2024-23671	fortinet	fortisandbox	4.0.5	not_affected	not_affected	outside every affected range; vendor default is unaffected
 CVE-2024-31491	fortinet	fortisandbox	4.4.2	affected	affected	>= 4.4.0 and <= 4.4.4
 CVE-2024-35279	fortinet	fortios	7.2.4	affected	affected	>= 7.2.4 and <= 7.2.8
@@ -82,20 +82,20 @@ CVE-2025-62845	qnap	qurouter	2.6.3.009	not_affected	not_affected	outside every a
 CVE-2025-66274	qnap	quts-hero	QuTS hero h5.3.0	affected	unverified	version pattern not set
 CVE-2025-66274	qnap	quts-hero	QuTS hero h5.3.2.3354 build 20251225	not_affected	unverified	version pattern not set
 CVE-2025-68648	fortinet	fortianalyzer	7.4.3	affected	affected	>= 7.4.0 and <= 7.4.7
-CVE-2026-0401	sonicwall	sonicos	7.3.1-7013	affected	unverified	version pattern not set
-CVE-2026-0401	sonicwall	sonicos	7.3.2-7010	not_affected	unverified	version pattern not set
-CVE-2026-0401	sonicwall	sonicos	8.1.0-8017	affected	unverified	version pattern not set
-CVE-2026-0402	sonicwall	sonicos	7.0.1-5169	affected	unverified	version pattern not set
-CVE-2026-0516	sonicwall	sonicos	6.5.5.2-28n	affected	unverified	version pattern not set
-CVE-2026-0516	sonicwall	sonicos	8.2.1-8010	affected	unverified	version pattern not set
-CVE-2026-0516	sonicwall	sonicos	8.2.2-8015	not_affected	unverified	version pattern not set
+CVE-2026-0401	sonicwall	sonicos	7.3.1-7013	affected	affected	<= 7.3.1-7013
+CVE-2026-0401	sonicwall	sonicos	7.3.2-7010	not_affected	not_listed	outside every stated version; vendor declared no default
+CVE-2026-0401	sonicwall	sonicos	8.1.0-8017	affected	affected	<= 8.1.0-8017
+CVE-2026-0402	sonicwall	sonicos	7.0.1-5169	affected	affected	<= 7.0.1-5169
+CVE-2026-0516	sonicwall	sonicos	6.5.5.2-28n	affected	affected	<= 6.5.5.2-28
+CVE-2026-0516	sonicwall	sonicos	8.2.1-8010	affected	affected	<= 8.2.1-8010
+CVE-2026-0516	sonicwall	sonicos	8.2.2-8015	not_affected	not_listed	outside every stated version; vendor declared no default
 CVE-2026-102257	sonicwall	sma1000	12.4.3-03526	affected	affected	<= 12.4.3-03526
 CVE-2026-102258	sonicwall	sma1000	12.4.3-03526	affected	affected	<= 12.4.3-03526
 CVE-2026-102258	sonicwall	sma1000	12.4.3-03670	not_affected	not_listed	outside every stated version; vendor declared no default
 CVE-2026-102258	sonicwall	sma1000	12.5.0-02952	affected	affected	<= 12.5.0-02952
-CVE-2026-107155	sonicwall	sonicos	7.3.3-7015	affected	unverified	version pattern not set
-CVE-2026-107155	sonicwall	sonicos	7.3.4-7013	not_affected	unverified	version pattern not set
-CVE-2026-107155	sonicwall	sonicos	8.2.2-8015	affected	unverified	version pattern not set
+CVE-2026-107155	sonicwall	sonicos	7.3.3-7015	affected	affected	<= 7.3.3-7015
+CVE-2026-107155	sonicwall	sonicos	7.3.4-7013	not_affected	not_listed	outside every stated version; vendor declared no default
+CVE-2026-107155	sonicwall	sonicos	8.2.2-8015	affected	affected	<= 8.2.2-8015
 CVE-2026-109593	sonicwall	global-management-system-gms	9.5.2	affected	affected	<= 9.5.2
 CVE-2026-111214	pfsense	pfsense-ce	2.9.0	affected	affected	>= 2.7.0 and < 2.9.1
 CVE-2026-111214	pfsense	pfsense-plus	26.07	affected	affected	< 26.07.1
@@ -143,8 +143,8 @@ CVE-2026-18145	watchguard	fireware-os	12.5.20	affected	unverified	version patter
 CVE-2026-19313	watchguard	fireware-os	12.11.6	affected	unverified	version pattern not set
 CVE-2026-19313	watchguard	fireware-os	12.12.2	not_affected	unverified	version pattern not set
 CVE-2026-19313	watchguard	fireware-os	2026.2.1	affected	unverified	version pattern not set
-CVE-2026-19703	sonicwall	sonicos	7.3.0-7012	affected	unverified	version pattern not set
-CVE-2026-19703	sonicwall	sonicos	8.2.3-8015	not_affected	unverified	version pattern not set
+CVE-2026-19703	sonicwall	sonicos	7.3.0-7012	affected	affected	<= 7.3.3-7015
+CVE-2026-19703	sonicwall	sonicos	8.2.3-8015	not_affected	not_listed	outside every stated version; vendor declared no default
 CVE-2026-20057	cisco	cisco-utd-snort-ips-engine-software	17.12.6	affected	unverified	version pattern not set
 CVE-2026-20057	cisco	cisco-utd-snort-ips-engine-software	17.12.7	not_affected	unverified	version pattern not set
 CVE-2026-20057	cisco	cisco-utd-snort-ips-engine-software	17.15.4	affected	unverified	version pattern not set
