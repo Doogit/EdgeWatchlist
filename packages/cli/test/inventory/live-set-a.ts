@@ -1,6 +1,6 @@
 // Set A live run (D-49, 2026-12-22): the labelled set run once through a real CLI against the live published files.
 //   deno run --allow-read --allow-write live-set-a.ts csv <inventory.csv>      write the set A rows
-//   edge-watchlist --state-dir <dir> sync; edge-watchlist --state-dir <dir> check --inventory <inventory.csv>
+//   edge-watchlist --state-dir <new empty dir> sync; edge-watchlist --state-dir <dir> check --inventory <inventory.csv>
 //   deno run --allow-read live-set-a.ts compare <output .json>                 compare with the labels
 // The comparison reads only the CLI's output file, so it works the same for the CLI run from source or a binary.
 // Pass rule: the one in set-a.test.ts. The output file lists only affected and unverified items, so a checked
@@ -11,20 +11,25 @@ import { type ARow, aLines, aRows, type Label } from "./set-a.ts";
 const D45_MINIMUM = 20;
 const NOT_LISTED = "not listed (not_listed, not_affected or missing)";
 
+type Who = { vendor: string | null; product: string | null; version: string | null };
 export type LiveOut = {
-  devices: Array<{ line: number; status: string }>;
+  devices: Array<{ line: number; status: string } & Who>;
   rows: Array<{ line: number; cve: string | null; verdict: string }>;
-  input_rows: Array<{ line: number; verdict: string }>;
+  input_rows: Array<{ line: number; verdict: string } & Who>;
 };
 export type Finding = { line: number | null; label: Label; got: string };
 export type VendorCount = { vendor: string; checked: number; affectedLabels: number; d45: string; fails: number; falsePositives: number; skipped: number };
 
-function observed(out: LiveOut, line: number, cve: string): string {
+function observed(out: LiveOut, line: number, r: ARow): string {
+  const cve = r.label.cve_id;
   const devices = out.devices.filter((d) => d.line === line);
   const inputs = out.input_rows.filter((d) => d.line === line);
   const n = devices.length + inputs.length;
   if (n === 0) return "no output for the row";
   if (n > 1) return `${n} outputs for the row`;
+  // A stale or different inventory must not pass on line numbers alone (review r1 S1).
+  const w = (devices[0] ?? inputs[0]) as Who;
+  if (w.vendor !== r.vendor.trim() || w.product !== r.product.trim() || w.version !== r.label.version.trim()) return "output row is not this CSV row";
   if (inputs.length === 1) return (inputs[0] as LiveOut["input_rows"][number]).verdict;
   if ((devices[0] as LiveOut["devices"][number]).status === "unverified") return "unverified";
   return out.rows.find((r) => r.line === line && r.cve === cve)?.verdict ?? NOT_LISTED;
@@ -39,7 +44,7 @@ export function compareLive(a: { rows: ARow[]; skipped: Array<{ label: Label; wh
   const tally: Record<string, number> = {};
   a.rows.forEach((r, i) => {
     const line = i + 2;
-    const got = observed(out, line, r.label.cve_id);
+    const got = observed(out, line, r);
     const key = `${r.label.expected} -> ${got}`;
     tally[key] = (tally[key] ?? 0) + 1;
     if (r.label.expected === "affected" && got !== "affected" && got !== "unverified") failures.push({ line, label: r.label, got });
@@ -58,7 +63,12 @@ export function compareLive(a: { rows: ARow[]; skipped: Array<{ label: Label; wh
       skipped: a.skipped.filter((s) => s.label.vendor === vendor).length,
     };
   });
-  return { failures, falsePositives, tally, vendors };
+  // The run must cover the set and nothing else (review r1 S2).
+  const problems: string[] = [];
+  if (a.rows.length === 0) problems.push("set A ran no rows");
+  const lines = out.devices.length + out.input_rows.length;
+  if (lines !== a.rows.length) problems.push(`the output has ${lines} lines for ${a.rows.length} CSV rows`);
+  return { failures, falsePositives, tally, vendors, problems };
 }
 
 const show = (f: Finding) => `${f.label.cve_id} ${f.label.vendor}/${f.label.product} ${f.label.version}: label ${f.label.expected}, CLI ${f.got}`;
@@ -86,7 +96,8 @@ async function main(args: string[]): Promise<number> {
   if (a.skipped.length > 0) console.log(`skipped:\n  ${a.skipped.map((s) => `${s.label.cve_id} ${s.label.product} (${s.label.expected}): ${s.why}`).join("\n  ")}`);
   if (r.falsePositives.length > 0) console.log(`false positives (reported, not failed):\n  ${r.falsePositives.map(show).join("\n  ")}`);
   if (r.failures.length > 0) console.log(`FAILURES:\n  ${r.failures.map(show).join("\n  ")}`);
-  return r.failures.length > 0 ? 1 : 0;
+  if (r.problems.length > 0) console.log(`PROBLEMS:\n  ${r.problems.join("\n  ")}`);
+  return r.failures.length > 0 || r.problems.length > 0 ? 1 : 0;
 }
 
 if (import.meta.main) Deno.exit(await main(Deno.args));
