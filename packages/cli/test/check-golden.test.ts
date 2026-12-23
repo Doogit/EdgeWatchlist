@@ -31,6 +31,7 @@ async function goldenStore() {
 
   const catalog: Json = { schema_version: "1.0", coverage: { since: "2024-01-01", plus_kev: true }, vendors: [] };
   const where = new Map<string, { vendor: string; product: string }>();
+  const partial = new Set<string>(); // products flagged partial_exact_lists; their fixture records are all vendor-filed
   for await (const f of Deno.readDir(new URL("catalog/vendors/", root))) {
     if (!f.name.endsWith(".json")) continue;
     const file = JSON.parse(await Deno.readTextFile(new URL(`catalog/vendors/${f.name}`, root)));
@@ -42,6 +43,7 @@ async function goldenStore() {
       platforms: p.platforms ?? [],
       aliases: p.aliases,
     }));
+    for (const p of file.products) if (p.partial_exact_lists === true) partial.add(p.slug);
     for (const p of products) for (const a of p.aliases) where.set(key(a.vendor, a.product), { vendor: file.vendor.slug, product: p.slug });
     catalog.vendors.push({
       slug: file.vendor.slug,
@@ -58,7 +60,7 @@ async function goldenStore() {
     for (const a of f.affected) {
       const hit = where.get(key(a.vendor ?? "", a.product ?? ""));
       if (!hit) continue;
-      const e = normalizeEntry(a);
+      const e = normalizeEntry(a, partial.has(hit.product) ? { filedByVendor: true, partialList: true } : undefined);
       const list = byVendor.get(hit.vendor) ?? [];
       byVendor.set(hit.vendor, list);
       list.push({
@@ -113,9 +115,9 @@ const PINS: Array<[string, string, string, number[]]> = [
 ];
 
 // The other 13 of the sample watchlist's 20 rows are not pinned to the pilot counts, for two reasons.
-// Seven have no catalog `version_pattern` (or the pattern fails on the version), so the CLI
+// Some have no catalog `version_pattern` (or the pattern fails on the version), so the CLI
 // makes the device `unverified` as a whole, counted once, where the matcher-only pilot counts run per
-// CVE under an any-version pattern. The other six (FortiManager, SMA1000, FTD x2, airMAX M, HBS) are checked,
+// CVE under an any-version pattern. The others (FortiManager, SMA1000, FTD x2, Meraki MX, airMAX M, HBS) are checked,
 // and the pilot test has no pin for them under the real catalog. Pinned here: the device status and code.
 const OTHER_ROWS: Array<[string, string, string, string, string | null]> = [
   // vendor, product, version, status, code
@@ -127,7 +129,7 @@ const OTHER_ROWS: Array<[string, string, string, string, string | null]> = [
   ["SonicWall", "SMA1000", "12.5.0-03100", "checked", null],
   ["Cisco", "Cisco Secure Firewall Threat Defense (FTD) Software", "7.2.5", "checked", null],
   ["Cisco", "Cisco Secure Firewall Threat Defense (FTD) Software", "7.7.11", "checked", null],
-  ["Cisco", "Cisco Meraki MX Firmware", "17.6", "unverified", "version_pattern_missing"],
+  ["Cisco", "Cisco Meraki MX Firmware", "17.6", "checked", null],
   ["Ubiquiti Inc", "UniFi Access Application", "4.3.20", "unverified", "version_pattern_missing"],
   ["Ubiquiti Inc", "airMAX M", "6.3.26", "checked", null], // patterned since the catalog change in #178
   ["WatchGuard", "Fireware OS", "12.11.2", "unverified", "version_pattern_missing"],
