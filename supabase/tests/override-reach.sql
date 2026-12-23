@@ -155,6 +155,15 @@ insert into public.affected_entries (cve_id, container, vendor_raw, product_raw,
 values ('CVE-2026-97010', 'cna', '', '', pg_temp.vid('i15v'), null, '[{"kind": "unspecified"}]'::jsonb, '12', repeat('d', 64));
 insert into public.ingest_issues (kind, cve_id, vendor_raw, product_raw, raw_value)
 values ('unmapped_product', 'CVE-2026-97010', '', '', ''), ('unmapped_product', 'CVE-2026-97011', '', '', '');
+-- 97012: as a parse leaves it, a real CNA entry of the vendor and the override-only entry (0032 re-queues an
+-- override-only entry whose record has no real entry of the vendor, so 97006 cannot show S8).
+insert into public.cve_records (cve_id, in_scope, raw, raw_sha256) values ('CVE-2026-97012', 'since_2024', '{}'::jsonb, repeat('a', 64));
+insert into public.unverified_overrides (cve_id, vendor_id, product_ids, reason, evidence, reviewed)
+values ('CVE-2026-97012', pg_temp.vid('i15v'), array[pg_temp.pid('i15p1')], 'r', 'e', '2026-12-21');
+select pg_temp.entry('CVE-2026-97012', 'i15v', '', 'i15p1');
+insert into public.affected_entries (cve_id, container, vendor_raw, product_raw, vendor_id, product_id,
+                                     rules, normalizer_version, entry_sha256)
+values ('CVE-2026-97012', 'cna', 'I15', 'I15 Real', pg_temp.vid('i15v'), null, '[{"kind": "unspecified"}]'::jsonb, '12', repeat('d', 64));
 set local session_replication_role = origin;
 
 select is(pg_temp.state('select ops.alias_reconcile()'), 'ok', 'S1 the alias sweep runs');
@@ -164,8 +173,8 @@ select is(pg_temp.prod('CVE-2026-97001'), pg_temp.pid('i15p1'), 'S4 the entry th
 select is(pg_temp.issues('CVE-2026-97001'), 0, 'S5 the entry the trigger kept still has no issue after the sweep');
 select is(pg_temp.prod('CVE-2026-97007'), null::bigint, 'S6 step 1 still clears an entry with product_raw '''' that no row lists');
 select is(pg_temp.issues('CVE-2026-97007'), 1, 'S7 step 3 still opens the issue of an entry with product_raw '''' that no row lists');
-select is((select normalizer_version from public.affected_entries where cve_id = 'CVE-2026-97006')
-          || ' ' || (select count(*)::text from public.jobs where dedup_key = 'renormalize_cve:CVE-2026-97006'),
+select is((select string_agg(distinct normalizer_version, ',') from public.affected_entries where cve_id = 'CVE-2026-97012')
+          || ' ' || (select count(*)::text from public.jobs where dedup_key = 'renormalize_cve:CVE-2026-97012'),
   '12 0', 'S8 the drift check neither marks nor queues an override-only entry (listed product, rule present)');
 select is(pg_temp.issues('CVE-2026-97010'), 1,
   'S9 step 2 keeps the open issue of a real unaliased entry that sits beside an override-only entry');
