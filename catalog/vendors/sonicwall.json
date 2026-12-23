@@ -299,6 +299,55 @@
    "reason": "CNA data leaves out versions the advisory calls affected",
    "evidence": "description 10.0.9.x; NVD email_security <10.0.9.6173, appliances <10.0.9.6177; data 10.0.9 and earlier (<=10.0.9), so every 10.0.9 build reads not_listed",
    "reviewed": "2026-12-19"
+  },
+  {
+   "cve_id": "CVE-2024-12803",
+   "products": ["sonicos"],
+   "reason": "CNA data leaves out the 7.1.0 and 7.1.1 builds, and other builds of 7.1.2 and 8.0.0, below builds it calls affected",
+   "evidence": "description \"stack-based buffer overflow vulnerability in SonicOS management\", no versions; data 7.0.1-5161 and older, 7.1.2-7019, 8.0.0-8035; sibling CVE-2024-53705 data adds 7.1.1-7058 and older; so 7.1.1-7058 reads not_listed",
+   "reviewed": "2026-12-22"
+  },
+  {
+   "cve_id": "CVE-2024-12805",
+   "products": ["sonicos"],
+   "reason": "CNA data leaves out the 7.1.0 and 7.1.1 builds, and other builds of 7.1.2 and 8.0.0, below builds it calls affected",
+   "evidence": "description \"format string vulnerability in SonicOS management\", no versions; data 7.0.1-5161 and older, 7.1.2-7019, 8.0.0-8035; sibling CVE-2024-53705 data adds 7.1.1-7058 and older; so 7.1.1-7058 reads not_listed",
+   "reviewed": "2026-12-22"
+  },
+  {
+   "cve_id": "CVE-2024-12806",
+   "products": ["sonicos"],
+   "reason": "CNA data leaves out the 7.1.0 and 7.1.1 builds, and other builds of 7.1.2 and 8.0.0, below builds it calls affected",
+   "evidence": "description \"absolute path traversal vulnerability in SonicOS management\", no versions; data 7.0.1-5161 and older, 7.1.2-7019, 8.0.0-8035; sibling CVE-2024-53705 data adds 7.1.1-7058 and older; so 7.1.1-7058 reads not_listed",
+   "reviewed": "2026-12-22"
+  },
+  {
+   "cve_id": "CVE-2024-40762",
+   "products": ["sonicos"],
+   "reason": "CNA data names one build of 7.1.2 and of 8.0.0; the vendor's notice calls all earlier versions affected",
+   "evidence": "description \"SonicOS SSLVPN authentication token generator\", no versions; vendor notice 7.1.2-7019 and all earlier, 8.0.0-8035 and earlier; data 7.1.1-7058 and older, 7.1.2-7019, 8.0.0-8035; so 7.1.1-7059, 7.1.2-7018 and 8.0.0-8030 read not_listed",
+   "reviewed": "2026-12-22"
+  },
+  {
+   "cve_id": "CVE-2024-53704",
+   "products": ["sonicos"],
+   "reason": "CNA data names one build of 7.1.2 and of 8.0.0; the vendor's notice calls all earlier versions affected",
+   "evidence": "description \"SSLVPN authentication mechanism allows a remote attacker to bypass authentication\", no versions; vendor notice 7.1.2-7019 and all earlier, 8.0.0-8035 and earlier; data 7.1.1-7058 and older, 7.1.2-7019, 8.0.0-8035; so 7.1.1-7059, 7.1.2-7018 and 8.0.0-8030 read not_listed",
+   "reviewed": "2026-12-22"
+  },
+  {
+   "cve_id": "CVE-2024-53705",
+   "products": ["sonicos"],
+   "reason": "CNA data names one build of 7.1.2 and of 8.0.0; the vendor's notice calls all earlier versions affected",
+   "evidence": "description \"vulnerability in the SonicOS SSH management interface\", no versions; vendor notice 7.1.2-7019 and all earlier, 8.0.0-8035 and earlier; data 7.1.1-7058 and older, 7.1.2-7019, 8.0.0-8035; so 7.1.1-7059, 7.1.2-7018 and 8.0.0-8030 read not_listed",
+   "reviewed": "2026-12-22"
+  },
+  {
+   "cve_id": "CVE-2024-53706",
+   "products": ["sonicos"],
+   "reason": "CNA data names one build of 7.1.2; the vendor's notice calls all earlier versions affected",
+   "evidence": "description \"vulnerability in the Gen7 SonicOS Cloud platform NSv\", no versions; vendor notice 7.1.2-7019 and all earlier; data 7.1.1-7058 and older, 7.1.2-7019; so 7.1.1-7059 and 7.1.2-7018 read not_listed",
+   "reviewed": "2026-12-22"
   }
  ]
 }
