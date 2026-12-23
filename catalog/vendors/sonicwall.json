@@ -304,21 +304,21 @@
    "cve_id": "CVE-2024-12803",
    "products": ["sonicos"],
    "reason": "CNA data leaves out the 7.1.0 and 7.1.1 builds, and other builds of 7.1.2 and 8.0.0, below builds it calls affected",
-   "evidence": "description \"stack-based buffer overflow vulnerability in SonicOS management\", no versions; data 7.0.1-5161 and older, 7.1.2-7019, 8.0.0-8035; sibling CVE-2024-53705 data adds 7.1.1-7058 and older; so 7.1.1-7058 reads not_listed",
+   "evidence": "description \"stack-based buffer overflow vulnerability in SonicOS management\", no versions; data 6.5.4.15-117n and older, 7.0.1-5161 and older, 7.1.2-7019, 8.0.0-8035; sibling CVE-2024-53705 data adds 7.1.1-7058 and older; so 7.1.1-7058 reads not_listed",
    "reviewed": "2026-12-22"
   },
   {
    "cve_id": "CVE-2024-12805",
    "products": ["sonicos"],
    "reason": "CNA data leaves out the 7.1.0 and 7.1.1 builds, and other builds of 7.1.2 and 8.0.0, below builds it calls affected",
-   "evidence": "description \"format string vulnerability in SonicOS management\", no versions; data 7.0.1-5161 and older, 7.1.2-7019, 8.0.0-8035; sibling CVE-2024-53705 data adds 7.1.1-7058 and older; so 7.1.1-7058 reads not_listed",
+   "evidence": "description \"format string vulnerability in SonicOS management\", no versions; data 6.5.4.15-117n and older, 7.0.1-5161 and older, 7.1.2-7019, 8.0.0-8035; sibling CVE-2024-53705 data adds 7.1.1-7058 and older; so 7.1.1-7058 reads not_listed",
    "reviewed": "2026-12-22"
   },
   {
    "cve_id": "CVE-2024-12806",
    "products": ["sonicos"],
    "reason": "CNA data leaves out the 7.1.0 and 7.1.1 builds, and other builds of 7.1.2 and 8.0.0, below builds it calls affected",
-   "evidence": "description \"absolute path traversal vulnerability in SonicOS management\", no versions; data 7.0.1-5161 and older, 7.1.2-7019, 8.0.0-8035; sibling CVE-2024-53705 data adds 7.1.1-7058 and older; so 7.1.1-7058 reads not_listed",
+   "evidence": "description \"absolute path traversal vulnerability in SonicOS management\", no versions; data 6.5.4.15-117n and older, 7.0.1-5161 and older, 7.1.2-7019, 8.0.0-8035; sibling CVE-2024-53705 data adds 7.1.1-7058 and older; so 7.1.1-7058 reads not_listed",
    "reviewed": "2026-12-22"
   },
   {
