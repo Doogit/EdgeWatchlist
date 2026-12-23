@@ -15,11 +15,12 @@ test.afterEach(() => {
 
 const HEADS = ["Product", "Train", "Lowest version with no listed CVE", "End of life"];
 
-test("H1. the home page shows the table from same-origin /data/ only, with its date", async ({ page, baseURL, consoleErrors }) => {
+test("H1. the home page shows the table from same-origin /data/ only, with its CVE window and no date of its own", async ({ page, baseURL, consoleErrors }) => {
   const reqs: string[] = [];
   page.on("request", (r) => reqs.push(r.url()));
   await page.goto("/");
-  await expect(page.getByText(/Table as of /)).toBeVisible();
+  await expect(page.locator(".safe-table-region").getByText(/^CVEs published since /)).toBeVisible();
+  await expect(page.getByText(/Table as of /)).toHaveCount(0);
   await expect(page.locator("table.safe-table tbody tr")).toHaveCount(4);
   const origin = new URL(baseURL as string).origin;
   for (const u of reqs.filter((x) => !x.startsWith("data:"))) expect(new URL(u).origin, u).toBe(origin);

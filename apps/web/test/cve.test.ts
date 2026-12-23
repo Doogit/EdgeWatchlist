@@ -40,7 +40,7 @@ import {
 const today = () => new Date().toISOString().slice(0, 10);
 const nvd = (id: string) => `https://nvd.nist.gov/vuln/detail/${id}`;
 const hasAnchor = (html: string, href: string) => attributes(html).some(([k, v]) => k === "href" && v === href);
-const noFix = (s: string) => !/fixed (in|after) /.test(s);
+const noFix = (s: string) => !/fixed (in|after) |listed up to /.test(s);
 const cveOf = (s: Json, vendor: string) => (s.vendors.get(vendor) as Json[])[0].cves[0];
 
 /** A one-CVE fortinet sync with this fortios entry list (synthetic rules where the spec says synthetic). */
@@ -93,8 +93,8 @@ test("1 (+) CVE-2026-104286 (Fortinet FortiMail, KEV): range sentences, scoped f
     ["7.0.0", "7.0.9"],
   ]) {
     assert.ok(affected.includes(`${lo} to ${hi} inclusive`), `range sentence ${lo}-${hi}`);
-    // Inclusive upper bounds: the fix is "after" the bound; the probe keeps each line (the next version is clear).
-    assert.ok(fix.includes(`For versions from ${lo}: fixed after ${hi}`), `scoped fix line for ${lo}`);
+    // Inclusive upper bounds: the record names no fixed version; the probe keeps each line (the next version is clear).
+    assert.ok(fix.includes(`For versions from ${lo}: listed up to ${hi}; check the advisory for a fixed version`), `scoped fix line for ${lo}`);
   }
   const { deviceEol } = await load("../../../packages/cli/src/eol.ts");
   for (const train of ["8.0", "7.6", "7.4", "7.2", "7.0"]) {
@@ -147,7 +147,7 @@ test("4 (-) unverified never shows a fix: CVE-2025-25249's affected ranges with 
   const cve = publishedCve(corpusRecord("CVE-2025-25249", "packages/matcher/fixtures/u2-16-cves.json"), realCatalog(), { override: true });
   assert.ok(cve.entries.some((e: Json) => e.rules.some((r: Json) => r.kind === "range" && r.hi)), "the record has a range with hi");
   const html = await renderCve(syncOf([["fortinet", [vendorFile("fortinet", [cve])]]]), "/cve/CVE-2025-25249");
-  assert.ok(!/fixed in|fixed after/.test(textOf(html)));
+  assert.ok(noFix(textOf(html)));
 });
 
 // The spec expects a fix line per closed range here, but its own probe rule drops each one: the open range
@@ -754,7 +754,7 @@ test("V5 (+) a vendor block with only unmatched products gets its section 3 line
   const html = await renderCve(s, "/cve/CVE-2026-104286");
   assert.ok((sectionText(html, "cve-affected") ?? "").includes("Sonic Widget"), "section 2 shows the unmatched product");
   const fix = sectionText(html, "cve-fix") ?? "";
-  assert.ok(fix.includes("fixed after"), "FortiMail keeps its fix lines");
+  assert.ok(fix.includes("listed up to"), "FortiMail keeps its fix lines");
   assert.ok(fix.includes(COPY.unverified), `the unmatched-only block has its line in section 3: ${fix}`);
 });
 
@@ -837,7 +837,7 @@ test("VER-1 (-) D-13: an unmapped string that lists this CVE makes every product
   assert.ok(!(sectionText(html, "cve-affected") ?? "").includes("inclusive"), "no rule sentence for FortiMail");
   const fix = sectionText(html, "cve-fix") ?? "";
   assert.ok(fix.includes(`${COPY.unverified}, so no fixed version is shown.`), fix);
-  assert.ok(noFix(textOf(html)), "no 'fixed in' or 'fixed after' anywhere");
+  assert.ok(noFix(textOf(html)), "no fix line anywhere");
 });
 
 test("VER-1 (-) D-13: an unmapped string with no CVE list makes every product of its vendor unverified", async () => {
@@ -852,7 +852,7 @@ test("VER-1 (+) an unmapped string that lists another CVE leaves this CVE's prod
   const s = corpusSync(["CVE-2026-104286"]);
   (s.vendors.get("fortinet") as Json[])[0].unmapped_products = [{ product_raw: "FortiX", cves: ["CVE-2026-90999"] }];
   const fix = sectionText(await renderCve(s, "/cve/CVE-2026-104286"), "cve-fix") ?? "";
-  assert.ok(fix.includes("fixed after"), fix);
+  assert.ok(fix.includes("listed up to"), fix);
 });
 
 test("VER-2 (+) a default-unknown entry gets its line in section 2: CVE-2026-15409 (SonicWall SMA1000)", async () => {
@@ -906,7 +906,7 @@ test("PRI-2 (+) a product at the probe-work limit is still read, with its fix li
   assert.ok(ms < BOUND_MS, `rendered in ${ms.toFixed(0)} ms`);
   const lines = items(html, "cve-fix");
   assert.equal(lines.length, n);
-  assert.ok(lines.includes("For versions from 7.0.0: fixed after 7.0.5"), lines[0]);
+  assert.ok(lines.includes("For versions from 7.0.0: listed up to 7.0.5; check the advisory for a fixed version"), lines[0]);
 });
 
 /** Plausible IOS spellings ("15.2(7)E7"), distinct, as many as asked. */

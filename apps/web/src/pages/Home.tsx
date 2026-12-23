@@ -64,17 +64,10 @@ function Loaded({ load, onRetry, today, now }: { load: Load & { state: "done" };
   // biome-ignore-start lint/a11y/noRedundantRoles: the cards below 640px change the CSS display, which drops native table roles in some browsers
   return (
     <>
-      <p>
-        Table as of {view.asOfText ? <time dateTime={new Date(view.asOf).toISOString()}>{view.asOfText}</time> : view.asOf}; {view.window}.
-      </p>
+      <p>{`${view.window}.`}</p>
       {stale && (
         <p className="notice" role="status">
           {stale}
-        </p>
-      )}
-      {view.lags && (
-        <p className="notice" role="status">
-          The table is more than 24 hours older than the data; it may have stopped being rebuilt.
         </p>
       )}
       {view.ahead && (

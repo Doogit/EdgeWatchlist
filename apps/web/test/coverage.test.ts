@@ -8,9 +8,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { checkDevices } from "../src/check.ts";
 import { parseCoverage } from "../src/coverage/data.ts";
 import { loadSampleCoverage } from "../src/coverage/fixtures/sample.ts";
 import { prerenderCoverage, renderCoverageHtml } from "../src/coverage/prerender.tsx";
+import type { SyncResult } from "../src/sync.ts";
+import { corpusSync } from "./cve-helpers.ts";
 
 const webDir = fileURLToPath(new URL("..", import.meta.url));
 const fixtureDir = join(webDir, "src", "coverage", "fixtures");
@@ -95,6 +98,15 @@ test("the page states the window, vendors, accuracy, known gaps and freshness", 
   assert.match(html, /Sample data/);
   // back to the checker
   assert.match(html, /href="\/"/);
+});
+
+test("the Fortinet gap names both results a later release can show, as a real 'all versions' record does", () => {
+  // CVE-2025-62675 says "FortiOS 7.4 all versions"; its rule stops at 7.4.12 and its default status is unaffected.
+  const sync = corpusSync(["CVE-2025-62675"]) as unknown as SyncResult;
+  const [device] = checkDevices(sync, [{ vendor: "fortinet", product: "fortios", version: "7.4.13" }], () => new Date()).devices;
+  assert.equal(device?.items.find((i) => i.cve === "CVE-2025-62675")?.verdict, "not_affected");
+  const text = renderCoverageHtml(loadSampleCoverage(), [cssLink]).replace(/\s+/g, " ");
+  assert.match(text, /A later release may still be affected, but this tool can show it as not affected or not listed\./);
 });
 
 test("the page has no script and no inline style, so it reads the same with JavaScript off under the CSP", () => {

@@ -3,7 +3,7 @@
 // or kept by the browser (rule 3, D-68). A CVE link in the results puts only the CVE ID in the address fragment and the
 // browser history, never a version or a device. Every fetched string renders as text (rule 5).
 import { type ChangeEvent, memo, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import { type CheckDevice, type CheckItem, checkDevices, type DeviceRow, editDevice, type ItemCache, MAX_DEVICE_FILE_BYTES, newItemCache, openDeviceFile, readCatalog, saveDeviceFile, staleWarning } from "./check.ts";
+import { type CheckDevice, type CheckItem, checkDevices, type DeviceRow, editDevice, type ItemCache, listedUpTo, MAX_DEVICE_FILE_BYTES, newItemCache, openDeviceFile, readCatalog, saveDeviceFile, staleWarning } from "./check.ts";
 import { type Load, useData } from "./data.tsx";
 import { CveLink } from "./templates/links.tsx";
 
@@ -24,7 +24,9 @@ const LABEL: Record<CheckItem["verdict"], string> = { affected: "Affected", unve
 // The page's tables show each row as a card on a narrow screen (.card-table), as the home page's table does.
 // biome-ignore-start lint/a11y/noRedundantRoles: the cards change the CSS display, which drops native table roles in some browsers
 const DEVICE_HEADS = ["Name", "Vendor", "Product", "Version", "Action"] as const;
-const RESULT_HEADS = ["CVE", "Verdict", "Why", "Fixed in"] as const;
+const RESULT_HEADS = ["CVE", "Verdict", "Why", "Fixed version"] as const;
+/** A word longer than any in the catalog's names, which only a device file edited by hand can hold, may be cut to wrap. */
+const longWord = (s: string) => (/[^\s-]{19}/.test(s) ? "long-word" : undefined);
 
 function CardHead({ heads }: { heads: readonly string[] }) {
   return (
@@ -167,10 +169,10 @@ export function CheckPage() {
                   <td role="cell" data-label={DEVICE_HEADS[0]}>
                     {r.name ?? ""}
                   </td>
-                  <td role="cell" data-label={DEVICE_HEADS[1]}>
+                  <td role="cell" data-label={DEVICE_HEADS[1]} className={longWord(r.vendor)}>
                     {r.vendor}
                   </td>
-                  <td role="cell" data-label={DEVICE_HEADS[2]}>
+                  <td role="cell" data-label={DEVICE_HEADS[2]} className={longWord(r.product)}>
                     {r.product}
                   </td>
                   <td role="cell" data-label={DEVICE_HEADS[3]}>
@@ -373,7 +375,7 @@ function DeviceDetail({ d }: { d: CheckDevice }) {
                     {it.note ? ` (${it.note})` : ""}
                   </td>
                   <td role="cell" data-label={RESULT_HEADS[3]}>
-                    {it.fix ? (it.fix.kind === "first_fixed" ? it.fix.version : `later than ${it.fix.version}`) : ""}
+                    {it.fix ? (it.fix.kind === "first_fixed" ? it.fix.version : listedUpTo(it.fix.version)) : ""}
                   </td>
                 </tr>
               ))}

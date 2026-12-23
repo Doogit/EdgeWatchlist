@@ -119,33 +119,45 @@ test("9. /check with results does not scroll sideways, and every column stays in
   }
 });
 
+/** The words in these cells drawn on more than one line: such a word has boxes at more than one height. */
+const brokenWords = (page: Page, cells: string) =>
+  page.locator(cells).evaluateAll((tds) =>
+    tds.flatMap((td) => {
+      const text = td.firstChild as Text;
+      return [...text.data.matchAll(/\S+/g)].filter((m) => {
+        const r = document.createRange();
+        r.setStart(text, m.index);
+        r.setEnd(text, m.index + m[0].length);
+        return new Set([...r.getClientRects()].map((b) => b.top)).size > 1;
+      });
+    }).map((m) => m[0]),
+  );
+
 test("12. just above the card layout, ordinary device names stay whole and versions stay in view", async ({ page }) => {
   const named = ["Headquarters firewall", "Headquarters", "Warehouse gateway"].map((name, i) => ({ ...SAMPLE[[0, 8, 16][i] as number], name }) as DeviceRow);
   await openList(page, named);
   for (const width of [641, 700, 768, 1280]) {
     await page.setViewportSize({ width, height: 800 });
-    // A word drawn on more than one line has boxes at more than one height.
-    const broken = await page.locator(".device-table td:first-child").evaluateAll((tds) =>
-      tds.flatMap((td) => {
-        const text = td.firstChild as Text;
-        return [...text.data.matchAll(/\S+/g)].filter((m) => {
-          const r = document.createRange();
-          r.setStart(text, m.index);
-          r.setEnd(text, m.index + m[0].length);
-          return new Set([...r.getClientRects()].map((b) => b.top)).size > 1;
-        });
-      }).map((m) => m[0]),
-    );
-    expect.soft(broken, `words broken at ${width}`).toEqual([]);
+    expect.soft(await brokenWords(page, ".device-table td:first-child"), `words broken at ${width}`).toEqual([]);
     const cut = await page.locator(".device-table input").evaluateAll((els) => (els as HTMLInputElement[]).filter((e) => e.scrollWidth > e.clientWidth).map((e) => e.value));
     expect.soft(cut, `versions cut off at ${width}`).toEqual([]);
   }
   // The longest words the catalog's names hold, beside a long typed name and version.
-  await openList(page, [...named, { vendor: "Netgate (pfSense)", product: "Cisco Application Policy Infrastructure Controller (APIC)", name: "n".repeat(60), version: "9".repeat(60) }]);
-  await expect(page.locator(".device-table tbody tr")).toHaveCount(named.length + 1);
+  const longest = { vendor: "Netgate (pfSense)", product: "Cisco Application Policy Infrastructure Controller (APIC)", name: "n".repeat(60), version: "9".repeat(60) };
+  const products = ["FortiSwitchManager", "FortiAuthenticator", "FortiSwitchAXFixed", "fortiswitchmanager", "Cisco Unified Communications Manager"];
+  await openList(page, [...named, longest, ...products.map((product) => ({ ...longest, product }))]);
+  await expect(page.locator(".device-table tbody tr")).toHaveCount(named.length + 1 + products.length);
   for (const width of [320, 640, 641, 700, 768, 1024, 1280]) {
     await page.setViewportSize({ width, height: 800 });
     expect.soft(await sideways(page), `width ${width}`).toBeLessThanOrEqual(0);
+    expect.soft(await brokenWords(page, ".device-table td:is(:nth-child(2), :nth-child(3))"), `vendor or product words broken at ${width}`).toEqual([]);
+  }
+  // A vendor and a product of one long word each: only a device file edited by hand holds these.
+  await openList(page, [...named, { ...longest, vendor: "v".repeat(100), product: "p".repeat(100) }]);
+  await expect(page.locator(".device-table tbody tr").last()).toContainText("v".repeat(100));
+  for (const width of [320, 641, 768, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    expect.soft(await sideways(page), `one-word vendor and product at ${width}`).toBeLessThanOrEqual(0);
   }
 });
 

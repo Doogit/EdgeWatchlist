@@ -302,6 +302,12 @@ export function fixOf(v: Verdict, entries: NormalizedEntry[], pattern: string | 
   return { kind, version: r.hi };
 }
 
+/**
+ * The words for a `later_than` hint. The record names no fixed version, and a later one may still be affected: a
+ * vendor's "all versions" is often filed as a range that ends at the newest release of that day.
+ */
+export const listedUpTo = (version: string): string => `listed up to ${version}; check the advisory for a fixed version`;
+
 // ---------------------------------------------------------------- the check
 
 const STALE_MS = 24 * 3600_000;
