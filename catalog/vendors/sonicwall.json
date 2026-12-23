@@ -339,7 +339,7 @@
    "cve_id": "CVE-2024-53705",
    "products": ["sonicos"],
    "reason": "CNA data names one build of 7.1.2 and of 8.0.0; the vendor's notice calls all earlier versions affected",
-   "evidence": "description \"vulnerability in the SonicOS SSH management interface\", no versions; vendor notice 7.1.2-7019 and all earlier, 8.0.0-8035 and earlier; data 7.1.1-7058 and older, 7.1.2-7019, 8.0.0-8035; so 7.1.1-7059, 7.1.2-7018 and 8.0.0-8030 read not_listed",
+   "evidence": "description \"vulnerability in the SonicOS SSH management interface\", no versions; vendor notice 7.1.2-7019 and all earlier, 8.0.0-8035 and earlier; data 6.5.4.15-117n and older, 7.0.1-5161 and older, 7.1.1-7058 and older, 7.1.2-7019, 8.0.0-8035; so 7.1.1-7059, 7.1.2-7018 and 8.0.0-8030 read not_listed",
    "reviewed": "2026-12-22"
   },
   {
