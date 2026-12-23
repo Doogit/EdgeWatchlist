@@ -25,7 +25,7 @@ export const thenHeading = (act: () => void) => () => {
 
 /**
  * Gives each route its title and, on a change of route, moves focus to the new page's heading. A page opened by a link
- * starts at its top; on Back or Forward the browser returns to the place left, so the page is not moved.
+ * starts at its top; on Back or Forward the place is left to the browser, which returns to it when the page is as long.
  */
 export function RouteFocus() {
   const route = useLocation();
