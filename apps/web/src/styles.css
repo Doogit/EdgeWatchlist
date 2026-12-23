@@ -159,13 +159,22 @@ h2::after {
   background: var(--line);
 }
 
+/* A product's name on the CVE page: the body size, in bold. */
+h3 {
+  margin: 1rem 0;
+  font-size: 1em;
+  font-weight: 600;
+  line-height: inherit;
+}
+
 p {
   max-width: 70ch;
 }
 
 /* A long web address or word from a record wraps instead of widening the page. */
 p,
-li {
+li,
+h3 {
   overflow-wrap: anywhere;
 }
 
@@ -252,6 +261,12 @@ thead th {
   letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--muted);
+}
+
+/* Slightly tighter cells, so the widest vendor and product names fit just above the card layout. */
+.device-table th,
+.device-table td {
+  padding-inline: 0.625rem;
 }
 
 tbody tr:last-child td {

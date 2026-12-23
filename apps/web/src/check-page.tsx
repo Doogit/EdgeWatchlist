@@ -5,6 +5,7 @@
 import { type ChangeEvent, memo, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { type CheckDevice, type CheckItem, checkDevices, type DeviceRow, editDevice, type ItemCache, listedUpTo, MAX_DEVICE_FILE_BYTES, newItemCache, openDeviceFile, readCatalog, saveDeviceFile, staleWarning } from "./check.ts";
 import { type Load, useData } from "./data.tsx";
+import { focusText } from "./page-focus.tsx";
 import { CveLink } from "./templates/links.tsx";
 
 const RECHECK_MS = 60_000; // staleness is checked again each minute while the tab stays open
@@ -85,6 +86,22 @@ export function CheckPage() {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
+  const devicesHeading = useRef<HTMLHeadingElement>(null);
+  // Another row takes the removed one's place, and its button keeps focus; after the last row, none does.
+  const remove = (i: number, button: HTMLButtonElement) => {
+    if (i === rows.length - 1) {
+      const before = button.closest("tr")?.previousElementSibling?.querySelector("button");
+      if (before) before.focus();
+      else focusText(devicesHeading.current);
+    }
+    setRows(rows.filter((_, k) => k !== i));
+  };
+  // At either end the button used is disabled, so focus moves to the line it changed.
+  const turn = (to: number, button: HTMLButtonElement) => {
+    setPage(to);
+    if (to === 0 || to === pages - 1) focusText(button.parentElement);
+  };
+
   const opening = useRef(0);
   const open = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -129,7 +146,7 @@ export function CheckPage() {
         </div>
       )}
 
-      <h2>Devices</h2>
+      <h2 ref={devicesHeading}>Devices</h2>
       <AddDevice catalog={result?.ok ? result.catalog : null} onAdd={(r) => setRows([...rows, r])} />
       <p>
         <button type="button" onClick={save} disabled={rows.length === 0}>
@@ -149,10 +166,10 @@ export function CheckPage() {
       {rows.length > PAGE && (
         <p>
           Devices {start + 1} to {Math.min(start + PAGE, rows.length)} of {rows.length}.{" "}
-          <button type="button" onClick={() => setPage(at - 1)} disabled={at === 0}>
+          <button type="button" onClick={(e) => turn(at - 1, e.currentTarget)} disabled={at === 0}>
             Previous
           </button>{" "}
-          <button type="button" onClick={() => setPage(at + 1)} disabled={at >= pages - 1}>
+          <button type="button" onClick={(e) => turn(at + 1, e.currentTarget)} disabled={at >= pages - 1}>
             Next
           </button>
         </p>
@@ -179,7 +196,7 @@ export function CheckPage() {
                     <input aria-label={`Version of device ${i + 1}`} autoComplete="off" value={r.version} onChange={(e) => setRows(editDevice(rows, i, { version: e.target.value }))} />
                   </td>
                   <td role="cell">
-                    <button type="button" aria-label={`Remove device ${i + 1}${r.name ? `, ${r.name}` : ""}`} onClick={() => setRows(rows.filter((_, k) => k !== i))}>
+                    <button type="button" aria-label={`Remove device ${i + 1}${r.name ? `, ${r.name}` : ""}`} onClick={(e) => remove(i, e.currentTarget)}>
                       Remove
                     </button>
                   </td>
@@ -241,7 +258,7 @@ export function AddDevice({ catalog, onAdd, showName = true, submitLabel = "Add"
   const v = vendors.find((x) => x.slug === vendor);
   const p = v?.products.find((x) => x.slug === product);
   const submit = () => {
-    if (!v || !p) return;
+    if (!v || !p || version.trim() === "") return;
     onAdd(name.trim() === "" ? { vendor: v.name, product: p.name, version } : { vendor: v.name, product: p.name, version, name });
     setVersion("");
     setName("");
@@ -284,7 +301,8 @@ export function AddDevice({ catalog, onAdd, showName = true, submitLabel = "Add"
         </select>
       </label>{" "}
       <label>
-        Version <input autoComplete="off" value={version} onChange={(e) => setVersion(e.target.value)} />
+        {/* Required, with a character that is not a space: the browser says so, and the button stays enabled and keeps focus. */}
+        Version <input autoComplete="off" required pattern=".*\S.*" value={version} onChange={(e) => setVersion(e.target.value)} />
       </label>{" "}
       {showName && (
         <>
@@ -293,7 +311,7 @@ export function AddDevice({ catalog, onAdd, showName = true, submitLabel = "Add"
           </label>{" "}
         </>
       )}
-      <button type="submit" disabled={!v || !p || version.trim() === ""}>
+      <button type="submit" disabled={!v || !p}>
         {submitLabel}
       </button>
     </form>

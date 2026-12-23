@@ -5,6 +5,7 @@
 // (D-53); the rows stay in memory only (rule 3).
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
 import type { DeviceRow } from "./check.ts";
+import { focusPageHeading } from "./page-focus.tsx";
 import { pageSyncDeps, type SyncResult, syncWithDeadline } from "./sync.ts";
 
 // About 19 MB today; at the per-request limit's assumed 100 KB/s that is a little over 3 minutes.
@@ -59,7 +60,16 @@ export function DataProvider({ children }: { children: ReactNode }) {
     };
   }, [run]);
 
-  const value: DataValue = { load, rows, setRows, retry: () => setRun((n) => n + 1), cancel: () => cancel.current?.abort() };
+  // The Try again and Cancel buttons go away once used, so focus moves to the page's heading.
+  const retry = () => {
+    setRun((n) => n + 1);
+    focusPageHeading();
+  };
+  const stop = () => {
+    cancel.current?.abort();
+    focusPageHeading();
+  };
+  const value: DataValue = { load, rows, setRows, retry, cancel: stop };
   return (
     <StartContext.Provider value={start}>
       <DataContext.Provider value={value}>{children}</DataContext.Provider>
