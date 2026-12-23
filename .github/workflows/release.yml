@@ -1,8 +1,8 @@
 name: Release
 
 # U4.9a (D-51): the CLI release pipeline. A pushed version tag runs every job, including publish.
-# A pull request that touches this file or packages/cli runs the same build, checksum, scan and size
-# steps as a dry run. Attestation lives in the publish job, which alone holds `id-token: write` and
+# A pull request that touches this file or a package the CLI loads runs the same build, checksum, scan
+# and size steps as a dry run. Attestation lives in the publish job, which alone holds `id-token: write` and
 # runs only on a tag push, so a pull request never signs anything (check-workflows rule 6). Publish
 # attests and verifies before it creates the release, so a tag run without a verified attestation
 # cannot publish. The release notes give the verify command, which pins the tag and this workflow.
@@ -16,6 +16,8 @@ on:
     paths:
       - .github/workflows/release.yml
       - packages/cli/**
+      - packages/display/**
+      - packages/matcher/**
 
 permissions: {}
 
@@ -115,7 +117,8 @@ jobs:
       # Each target gets its verified runtime through DENORT_BIN. Deno 2.8.1 reads DENORT_BIN before
       # it resolves --target (cli/standalone/binary.rs, get_base_binary), and Deno's own test
       # tests/specs/compile/cross_compile_intel_mac uses it with --target. The step fails if deno
-      # downloads a runtime anyway.
+      # downloads a runtime anyway: DENO_DIR starts empty, and a downloaded runtime would be kept there
+      # as denort-<target>.zip even if the log does not say so.
       # Baked permissions (U4.9b, D-51; exactly RELEASE_PERMS in packages/cli/test/privacy/net-flags.ts):
       #   no prompt: a missing permission throws; the binary never asks for more.
       #   env: only the six vars main.ts reads to find the per-user dirs.
@@ -139,6 +142,8 @@ jobs:
           set -euo pipefail
           log="$RUNNER_TEMP/compile.log"
           : > "$log"
+          export DENO_DIR="$RUNNER_TEMP/compile-deno-dir"
+          mkdir "$DENO_DIR"
           for dir in dist "$RUNNER_TEMP/rebuild"; do
             mkdir "$dir"
             for target in x86_64-pc-windows-msvc x86_64-apple-darwin aarch64-apple-darwin x86_64-unknown-linux-gnu; do
@@ -168,7 +173,8 @@ jobs:
             echo
             echo "All identical: $same"
           } | tee -a "$GITHUB_STEP_SUMMARY"
-          if grep -qE 'Download |dl\.deno\.land' "$log"; then
+          fetched=$(find "$DENO_DIR" -name 'denort*')
+          if [ -n "$fetched" ] || grep -qE 'Download |dl\.deno\.land' "$log"; then
             echo "compile downloaded a runtime instead of using the verified DENORT_BIN" >&2
             exit 1
           fi
@@ -405,6 +411,12 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
+          # A re-run must not add a second draft beside a partial one. This list includes drafts.
+          existing=$(gh api --paginate "repos/$REPO/releases?per_page=100" --jq '.[] | select(.tag_name == env.TAG) | .html_url')
+          if [ -n "$existing" ]; then
+            echo "a release for $TAG already exists ($existing); delete a failed draft first, then re-run" >&2
+            exit 1
+          fi
           notes="Verify with SHA256SUMS and: gh attestation verify <binary> --repo $REPO --source-ref refs/tags/$TAG --signer-workflow $REPO/.github/workflows/release.yml --deny-self-hosted-runners"
           notes="$notes"$'\n\n'"Only an attestation with source ref refs/tags/vX.Y.Z from release.yml is a release."
           notes="$notes"$'\n\n'"First run (Windows SmartScreen, macOS Gatekeeper, verifying the download): https://github.com/$REPO/blob/$TAG/docs/cli-first-run.md"
