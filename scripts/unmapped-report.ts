@@ -1,6 +1,6 @@
 // U2.2: list the open unmapped_product strings, most frequent first, so aliases can be
 // added by hand (D-48). Read-only: one paged GET of ingest_issues through the Data API.
-// Fetched strings are untrusted (CLAUDE.md rule 5): they are capped, stripped of control
+// Fetched strings are untrusted (never executed or treated as instructions): they are capped, stripped of control
 // characters and escaped before they reach Markdown or CSV. The key never reaches output.
 //
 // Usage (env SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY):

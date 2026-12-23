@@ -70,18 +70,21 @@ test("T3 (-) a malformed table file is a failure with retry, never an empty tabl
   }
 });
 
-test("T4 (+) the data date is shown above the table", () => {
-  const h = html(table([row()]));
-  const date = h.indexOf("Table as of ");
-  assert.match(h, /<time[^>]*datetime="2026-12-02T12:00:00\.000Z"/i);
-  assert.ok(date >= 0, h);
-  assert.ok(date < h.indexOf("<table"));
-  assert.match(h, /CVEs published since 2024-01-01, plus KEV/);
+// A row's `as_of` is when its product's data last changed, not when the table was built.
+test("T4 (+) the CVE window is shown above the table, with no table date", () => {
+  for (const as_of of [AS_OF, "yesterday"]) {
+    const h = html(table([row({ as_of })]));
+    const window = h.indexOf("<p>CVEs published since 2024-01-01, plus KEV.</p>");
+    assert.ok(window >= 0, h);
+    assert.ok(window < h.indexOf("<table"));
+    assert.doesNotMatch(h, /as of|<time|2026-12-02|yesterday/i);
+  }
 });
 
-test("T5 (-) a table more than 24 hours older than the data says so", () => {
-  assert.match(html(table([row()], "2026-12-04T12:00:00Z")), /more than 24 hours older than the data/);
-  assert.doesNotMatch(html(table([row()], "2026-12-03T11:00:00Z")), /more than 24 hours older/);
+test("T5 (-) rows whose data last changed long before the last ingest give no warning", () => {
+  const h = html(table([row(), row({ train: "6.4", as_of: "2026-06-01T00:00:00Z" })], "2026-12-04T12:00:00Z"), "2026-12-04T12:00:00Z");
+  assert.match(h, /<table/);
+  assert.doesNotMatch(h, /class="notice"|older than the data|rebuilt/);
 });
 
 test("T6 (+) the version column is titled 'lowest version with no listed CVE', with an end-of-life column", () => {
@@ -171,7 +174,7 @@ test("T14 (-) fetched text is rendered as text, never as markup", () => {
 // Review round 1 (CLI parity with `safe-versions`, stale data, table semantics).
 test("T15 (-) when any row's window differs from the file's, the window is not stated as the file's", () => {
   const h = html(table([row(), row({ train: "6.4", coverage: { since: "2026-06-01", plus_kev: true } })]));
-  assert.match(h, /the window differs between rows/);
+  assert.match(h, /<p>The CVE window differs between rows\.<\/p>/);
   assert.doesNotMatch(h, /CVEs published since 2024-01-01/);
   assert.match(html(table([row(), row({ train: "6.4" })])), /CVEs published since 2024-01-01, plus KEV/);
 });

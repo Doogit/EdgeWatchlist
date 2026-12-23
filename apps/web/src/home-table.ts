@@ -7,7 +7,7 @@ import { show } from "../../../packages/display/src/cell.ts";
 import { type EolRow, eolDisplay, isDate } from "../../../packages/display/src/eol.ts";
 
 export type TableRow = { product: string; train: string; lowest: string; cause: boolean; eol: string; stale: boolean };
-export type TableView = { ok: true; asOf: string; asOfText: string | null; window: string; lags: boolean; ahead: boolean; rows: TableRow[] } | { ok: false };
+export type TableView = { ok: true; window: string; ahead: boolean; rows: TableRow[] } | { ok: false };
 
 export const UNKNOWN = "Unknown: this row could not be read";
 const CAUSES: Record<string, string> = {
@@ -65,20 +65,15 @@ export function tableView(file: unknown, today: string, dataAt: string): TableVi
   const key = (r: Obj) => JSON.stringify([text(r.product), text(r.train)]);
   const count = new Map<string, number>();
   for (const r of rows) count.set(key(r), (count.get(key(r)) ?? 0) + 1);
-  // The table's date is its earliest row date; any missing or malformed date leaves it unstated.
-  const dates = rows.map((r) => r.as_of);
-  const ok = dates.length > 0 && dates.every((d) => typeof d === "string" && RFC3339.test(d) && !Number.isNaN(Date.parse(d)));
-  const earliest = ok ? [...(dates as string[])].sort((a, b) => Date.parse(a) - Date.parse(b))[0] : null;
+  // A row's `as_of` is when its product's data last changed, not when the table was built, so an old one says nothing
+  // about the table and no date is shown. Only a table whose every row is dated after the data gets a warning.
+  const dates = rows.map((r) => (typeof r.as_of === "string" && RFC3339.test(r.as_of) ? Date.parse(r.as_of) : Number.NaN));
   // Every row carries its own coverage; the file's window is stated only if no row differs (as the CLI does).
   const top = windowText(file.coverage);
-  const gap = earliest === null ? Number.NaN : Date.parse(dataAt) - Date.parse(earliest);
   return {
     ok: true,
-    asOf: earliest ?? "an unstated date",
-    asOfText: earliest ? `${new Date(earliest).toISOString().slice(0, 10)} ${new Date(earliest).toISOString().slice(11, 16)} UTC` : null,
-    window: rows.some((r) => windowText(r.coverage) !== top) ? "the window differs between rows" : top,
-    lags: gap > DAY_MS,
-    ahead: gap < -DAY_MS,
+    window: rows.some((r) => windowText(r.coverage) !== top) ? "The CVE window differs between rows" : top,
+    ahead: dates.length > 0 && dates.every((d) => d - Date.parse(dataAt) > DAY_MS),
     rows: rows.map((r) => {
       const l = lowest(r, (count.get(key(r)) ?? 0) > 1);
       return { product: text(r.product), train: text(r.train), lowest: l.text, cause: l.cause, ...eolCell(r.eol, today) };

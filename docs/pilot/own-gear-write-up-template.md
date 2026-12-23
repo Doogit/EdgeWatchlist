@@ -2,7 +2,7 @@
 
 Copy this file to `docs/pilot/YYYY-MM-DD-own-gear.md` and fill it in after running the first tagged CLI on the maintainer's own devices (DECISIONS, "Local-first design": the 2026-12-04 own-gear line and its 2026-12-16 addition, which lists the fields below). The run is a dogfood check, not a pilot (D-49).
 
-**This file is public.** It holds counts and defects only. It never holds a version, train, model, hostname, client or device name, IP or MAC address, or serial number. The raw inventory CSV, the CLI's output files and the per-device check list stay on the maintainer's machine, in the CLI's own folders, outside the repo (CLAUDE.md rule 3).
+**This file is public.** It holds counts and defects only. It never holds a version, train, model, hostname, client or device name, IP or MAC address, or serial number. The raw inventory CSV, the CLI's output files and the per-device check list stay on the maintainer's machine, in the CLI's own folders, outside the repo (D-38).
 
 The maintainer checks each result against the vendor's advisory, never against the CLI's reason text.
 

@@ -2,7 +2,7 @@ import { run as ack } from "./commands/ack.ts";
 import { run as check } from "./commands/check.ts";
 import { run as safeVersions } from "./commands/safe-versions.ts";
 import { run as sync } from "./commands/sync.ts";
-import { isAbsolute, resolveDirs } from "./dirs.ts";
+import { type DirsOpts, isAbsolute, resolveDirs, stateDirOutsideProfile } from "./dirs.ts";
 import { CLI_VERSION } from "./version.ts";
 
 export type Dirs = { data: string; state: string; config: string };
@@ -11,6 +11,7 @@ export type Deps = {
   commands?: Record<string, Command>;
   env?: Record<string, string | undefined>;
   home?: string;
+  os?: DirsOpts["os"];
 };
 
 const defaultCommands: Record<string, Command> = {
@@ -38,7 +39,7 @@ check --inventory <file.csv> [--strict]
   --strict                 exit 2 when anything is unverified (exit 1 still wins)
 `;
 
-const os = Deno.build.os === "windows" ? "windows" : Deno.build.os === "darwin" ? "darwin" : "linux";
+const realOs = Deno.build.os === "windows" ? "windows" : Deno.build.os === "darwin" ? "darwin" : "linux";
 
 function realEnv(): { env: Record<string, string | undefined>; home: string } {
   const env: Record<string, string | undefined> = {};
@@ -50,6 +51,7 @@ function realEnv(): { env: Record<string, string | undefined>; home: string } {
 
 export async function run(args: string[], deps: Deps = {}): Promise<number> {
   const commands = deps.commands ?? defaultCommands;
+  const os = deps.os ?? realOs;
   // Global options are read only before the command name; everything after it belongs to the command.
   let i = 0;
   let stateDir: string | undefined;
@@ -93,6 +95,12 @@ export async function run(args: string[], deps: Deps = {}): Promise<number> {
       ? { env: deps.env ?? {}, home: deps.home ?? "" }
       : realEnv();
     dirs = resolveDirs({ os, env, home, stateDir });
+    // Only check and ack use the state folder.
+    if (os === "windows" && (name === "check" || name === "ack") && stateDir !== undefined && stateDirOutsideProfile(stateDir, env.USERPROFILE)) {
+      console.error(
+        "warning: --state-dir is outside your Windows user profile; other accounts on this computer may be able to read or change it, and the CLI does not check",
+      );
+    }
   } catch (e) {
     console.error(e instanceof Error ? e.message : String(e));
     return 1;

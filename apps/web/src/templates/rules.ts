@@ -4,8 +4,8 @@
 // and names the trains the rules state, for end-of-life (Q3). Every fetched string is escaped and cut (Q12) and
 // returned as text for React to render as a text node.
 import { evaluate, unknownIn } from "../../../../packages/matcher/src/evaluate.ts";
-import { OVERRIDE_PARSER, RULE_KINDS, type NormalizedEntry, type Rule, type Verdict } from "../../../../packages/matcher/src/types.ts";
-import { ANY_VERSION, bump, type CheckFix, fixOf } from "../check.ts";
+import { RULE_KINDS, type NormalizedEntry, type Rule, type Verdict } from "../../../../packages/matcher/src/types.ts";
+import { ANY_VERSION, bump, type CheckFix, fixOf, listedUpTo } from "../check.ts";
 import { escapeVisible, ROUTE_MAX } from "./escape.ts";
 
 type Obj = Record<string, unknown>;
@@ -47,8 +47,8 @@ export function probeWork(entries: NormalizedEntry[]): number {
 
 /**
  * Why a product's published entries cannot be described: more than MAX_PRODUCT_RULES rules, the matcher's own
- * data check (`unknownIn`), a rule kind that is not a version statement, a status other than affected or
- * unaffected, the hand-review override, or `has_unparsed`. Null when every entry can be read. The caller adds the
+ * data check (`unknownIn`), a rule kind that is not a version statement (the rule a per-CVE override adds is one of
+ * these), a status other than affected or unaffected, or `has_unparsed`. Null when every entry can be read. The caller adds the
  * record-level and vendor-level triggers (unread state, files disagree, vendor unverified, unmapped product
  * strings, rules format newer).
  */
@@ -64,7 +64,6 @@ export function unreadableReason(entries: Obj[], vendor: string, profile: string
     for (const r of e.rules as Obj[]) {
       if (!READ_KINDS.includes(r.kind as string)) return "a rule is not a version statement";
       if (!READ_STATUSES.includes(r.status as string)) return "a rule's status is not stated";
-      if (r.parser === OVERRIDE_PARSER) return "the record was marked for review by hand";
     }
   }
   return null;
@@ -107,8 +106,8 @@ function scopeOf(r: Rule): string {
 export const NO_FIX = "No fixed version listed";
 
 /**
- * The checker's fix hint, kept only when its probe version is `not_affected` under every entry of the product.
- * `fixOf` also accepts a `not_listed` probe, but a version the record leaves unknown is not a fix (D-21).
+ * The checker's fix hint, kept only when its probe version is `not_affected` under every entry of the product:
+ * a version the record leaves unknown is not a fix (D-21).
  */
 function pageFix(r: Rule, entries: NormalizedEntry[], pattern: string | null): CheckFix | null {
   const fix = fixOf({ status: "affected", reason: "", rule: r } satisfies Verdict, entries, pattern);
@@ -126,9 +125,10 @@ function pageFix(r: Rule, entries: NormalizedEntry[], pattern: string | null): C
 
 /**
  * One line per affected rule of a readable product (ARCHITECTURE 5.1): a range with an upper bound gives
- * "fixed in <hi>" (exclusive) or "fixed after <hi>" (inclusive) when the probe finds that version not affected
- * under every entry of the product; any other affected rule, or a dropped line, gives "No fixed version listed".
- * A product with no affected rule gives exactly that one line.
+ * "fixed in <hi>" (exclusive) or "listed up to <hi>; check the advisory for a fixed version" (inclusive) when the
+ * probe version (<hi>, or the one after an inclusive <hi>) is not affected under every entry of the product; any
+ * other affected rule, or a dropped line, gives "No fixed version listed". A product with no affected rule gives
+ * exactly that one line.
  */
 export function fixLines(entries: NormalizedEntry[], pattern: string | null): string[] {
   const out: string[] = [];
@@ -143,7 +143,7 @@ export function fixLines(entries: NormalizedEntry[], pattern: string | null): st
       if (r.status !== "affected") continue;
       const key = probeKey(r);
       const fix = key === null ? null : fixFor(r, key);
-      const what = fix ? `${fix.kind === "first_fixed" ? "fixed in" : "fixed after"} ${t(fix.version)}` : NO_FIX;
+      const what = fix ? (fix.kind === "first_fixed" ? `fixed in ${t(fix.version)}` : listedUpTo(t(fix.version))) : NO_FIX;
       const platforms = e.platforms && e.platforms.length > 0 ? ` (platforms: ${e.platforms.map(t).join(", ")})` : "";
       out.push(`${scopeOf(r)}: ${what}${platforms}`);
     }

@@ -3,7 +3,7 @@
 // or kept by the browser (rule 3, D-68). A CVE link in the results puts only the CVE ID in the address fragment and the
 // browser history, never a version or a device. Every fetched string renders as text (rule 5).
 import { type ChangeEvent, memo, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import { type CheckDevice, type CheckItem, checkDevices, type DeviceRow, editDevice, type ItemCache, MAX_DEVICE_FILE_BYTES, newItemCache, openDeviceFile, readCatalog, saveDeviceFile, staleWarning } from "./check.ts";
+import { type CheckDevice, type CheckItem, checkDevices, type DeviceRow, editDevice, type ItemCache, listedUpTo, MAX_DEVICE_FILE_BYTES, newItemCache, openDeviceFile, readCatalog, saveDeviceFile, staleWarning } from "./check.ts";
 import { type Load, useData } from "./data.tsx";
 import { CveLink } from "./templates/links.tsx";
 
@@ -20,6 +20,27 @@ export function pageWindow(length: number, page: number): { at: number; start: n
 
 const ORDER: Record<CheckItem["verdict"], number> = { affected: 0, unverified: 1, not_listed: 2, not_affected: 3 };
 const LABEL: Record<CheckItem["verdict"], string> = { affected: "Affected", unverified: "Unverified", not_listed: "Not listed", not_affected: "Not affected" };
+
+// The page's tables show each row as a card on a narrow screen (.card-table), as the home page's table does.
+// biome-ignore-start lint/a11y/noRedundantRoles: the cards change the CSS display, which drops native table roles in some browsers
+const DEVICE_HEADS = ["Name", "Vendor", "Product", "Version", "Action"] as const;
+const RESULT_HEADS = ["CVE", "Verdict", "Why", "Fixed version"] as const;
+/** A word longer than any in the catalog's names, which only a device file edited by hand can hold, may be cut to wrap. */
+const longWord = (s: string) => (/[^\s-]{19}/.test(s) ? "long-word" : undefined);
+
+function CardHead({ heads }: { heads: readonly string[] }) {
+  return (
+    <thead role="rowgroup">
+      <tr role="row">
+        {heads.map((h) => (
+          <th key={h} role="columnheader" scope="col">
+            {h}
+          </th>
+        ))}
+      </tr>
+    </thead>
+  );
+}
 
 export function CheckPage() {
   // The download and the device list live in the App-level provider (data.tsx), so they outlast this page.
@@ -38,6 +59,7 @@ export function CheckPage() {
   const { at, start, pages } = pageWindow(rows.length, page);
   // Deferred, so typing in a long list stays responsive while the check and results catch up.
   const checkRows = useDeferredValue(rows);
+  const checking = result !== null && rows.length > 0 && checkRows !== rows;
   // Items kept between checks, so an edit evaluates only a product and version not seen before; checkDevices
   // empties it whenever the downloaded result changes.
   const cache = useRef<ItemCache>(newItemCache()).current;
@@ -136,30 +158,28 @@ export function CheckPage() {
         </p>
       )}
       {rows.length > 0 && (
-        <table>
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th>Vendor</th>
-              <th>Product</th>
-              <th>Version</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
+        <table className="card-table device-table" role="table">
+          <CardHead heads={DEVICE_HEADS} />
+          <tbody role="rowgroup">
             {rows.slice(start, start + PAGE).map((r, n) => {
               const i = start + n;
               return (
                 // Keyed by position: rows have no identity of their own; the list is edited by position.
-                <tr key={i}>
-                  <td>{r.name ?? ""}</td>
-                  <td>{r.vendor}</td>
-                  <td>{r.product}</td>
-                  <td>
+                <tr key={i} role="row">
+                  <td role="cell" data-label={DEVICE_HEADS[0]}>
+                    {r.name ?? ""}
+                  </td>
+                  <td role="cell" data-label={DEVICE_HEADS[1]} className={longWord(r.vendor)}>
+                    {r.vendor}
+                  </td>
+                  <td role="cell" data-label={DEVICE_HEADS[2]} className={longWord(r.product)}>
+                    {r.product}
+                  </td>
+                  <td role="cell" data-label={DEVICE_HEADS[3]}>
                     <input aria-label={`Version of device ${i + 1}`} autoComplete="off" value={r.version} onChange={(e) => setRows(editDevice(rows, i, { version: e.target.value }))} />
                   </td>
-                  <td>
-                    <button type="button" onClick={() => setRows(rows.filter((_, k) => k !== i))}>
+                  <td role="cell">
+                    <button type="button" aria-label={`Remove device ${i + 1}${r.name ? `, ${r.name}` : ""}`} onClick={() => setRows(rows.filter((_, k) => k !== i))}>
                       Remove
                     </button>
                   </td>
@@ -170,7 +190,12 @@ export function CheckPage() {
         </table>
       )}
 
-      {checked && shown && rows.length > 0 && <Results devices={shown} first={start} total={checked.devices.length} counts={checked.counts} />}
+      {/* Mounted in every state, so a screen reader announces the change; .check-status reserves its height. */}
+      <p role="status" className="check-status">
+        {checking && (checkRows.length > 0 ? "Checking your devices… The results shown are for the previous list." : "Checking your devices…")}
+      </p>
+      {/* Not drawn until the deferred check has rows, so a first device never shows counts of 0. */}
+      {checked && shown && rows.length > 0 && checkRows.length > 0 && <Results devices={shown} first={start} total={checked.devices.length} counts={checked.counts} />}
     </>
   );
 }
@@ -332,29 +357,26 @@ function DeviceDetail({ d }: { d: CheckDevice }) {
   return (
     <>
       {d.items.length > 0 && (
-        <table>
-          <thead>
-            <tr>
-              <th>CVE</th>
-              <th>Verdict</th>
-              <th>Why</th>
-              <th>Fixed in</th>
-            </tr>
-          </thead>
-          <tbody>
+        <table className="card-table" role="table">
+          <CardHead heads={RESULT_HEADS} />
+          <tbody role="rowgroup">
             {[...d.items]
               .sort((a, b) => ORDER[a.verdict] - ORDER[b.verdict] || (a.cve < b.cve ? -1 : 1))
               .map((it) => (
-                <tr key={it.cve}>
-                  <td>
+                <tr key={it.cve} role="row">
+                  <td role="cell" data-label={RESULT_HEADS[0]}>
                     {it.cve} <CveLink id={it.cve} />
                   </td>
-                  <td>{LABEL[it.verdict]}</td>
-                  <td>
+                  <td role="cell" data-label={RESULT_HEADS[1]}>
+                    {LABEL[it.verdict]}
+                  </td>
+                  <td role="cell" data-label={RESULT_HEADS[2]}>
                     {it.reason}
                     {it.note ? ` (${it.note})` : ""}
                   </td>
-                  <td>{it.fix ? (it.fix.kind === "first_fixed" ? it.fix.version : `later than ${it.fix.version}`) : ""}</td>
+                  <td role="cell" data-label={RESULT_HEADS[3]}>
+                    {it.fix ? (it.fix.kind === "first_fixed" ? it.fix.version : listedUpTo(it.fix.version)) : ""}
+                  </td>
                 </tr>
               ))}
           </tbody>
@@ -364,3 +386,4 @@ function DeviceDetail({ d }: { d: CheckDevice }) {
     </>
   );
 }
+// biome-ignore-end lint/a11y/noRedundantRoles: end of the page's tables

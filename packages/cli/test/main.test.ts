@@ -214,3 +214,78 @@ Deno.test("nit: an unknown command token is clipped and control characters are e
   assert.ok(g.err.includes("Unknown command: a?b"), "lone surrogate masked to ?");
   assert.ok(!g.err.includes("\uD800"));
 });
+
+// U7.3i: on Windows, check and ack print one warning when --state-dir is outside the user profile. The path
+// cases are in dirs.test.ts. `os` is injected so these run on every OS; the folders named here do not exist.
+const profileWarning =
+  "warning: --state-dir is outside your Windows user profile; other accounts on this computer may be able to read or change it, and the CLI does not check\n";
+const winEnv = { USERPROFILE: "C:\\Users\\me", LOCALAPPDATA: "C:\\Users\\me\\AppData\\Local" };
+
+async function runOs(os: "windows" | "darwin" | "linux", args: string[], env: Record<string, string | undefined>, home: string) {
+  const calls: { args: string[]; dirs: Dirs }[] = [];
+  const fn: Cmd = (a, dirs) => {
+    calls.push({ args: a, dirs });
+    return Promise.resolve(7);
+  };
+  const commands = Object.fromEntries(["sync", "check", "ack", "safe-versions"].map((n) => [n, fn]));
+  const deps = { os, commands, env, home };
+  const r = await capture2(() => runWith(args, deps));
+  return { ...r, calls };
+}
+
+Deno.test("U7.3i: check and ack on Windows warn once about a --state-dir outside the profile; exit code unchanged", async () => {
+  for (const name of ["check", "ack"]) {
+    for (const flag of [["--state-dir", "D:\\ew-state"], ["--state-dir=D:\\ew-state"]]) {
+      const r = await runOs("windows", [...flag, name, "x"], winEnv, "C:\\Users\\me");
+      assert.equal(r.err, profileWarning, name);
+      assert.equal(r.out, "", name);
+      assert.equal(r.code, 7, name);
+      assert.equal(r.calls.length, 1, name);
+      assert.deepEqual(r.calls[0].args, ["x"], name);
+      assert.equal(r.calls[0].dirs.state, "D:\\ew-state", name);
+    }
+  }
+});
+
+Deno.test("U7.3i: sync and safe-versions on Windows do not warn", async () => {
+  for (const name of ["sync", "safe-versions"]) {
+    const r = await runOs("windows", ["--state-dir", "D:\\ew-state", name], winEnv, "C:\\Users\\me");
+    assert.equal(r.err, "", name);
+    assert.equal(r.code, 7, name);
+  }
+});
+
+Deno.test("U7.3i: no warning for the default folder or a --state-dir inside the profile", async () => {
+  for (const name of ["check", "ack"]) {
+    // A redirected LOCALAPPDATA outside the profile is silent: the default folder is not checked.
+    for (const env of [winEnv, { ...winEnv, LOCALAPPDATA: "D:\\redirected" }]) {
+      const d = await runOs("windows", [name], env, "C:\\Users\\me");
+      assert.equal(d.err, "", name);
+      assert.equal(d.code, 7, name);
+    }
+    const i = await runOs("windows", ["--state-dir", "C:\\Users\\me\\ew-state", name], winEnv, "C:\\Users\\me");
+    assert.equal(i.err, "", name);
+    assert.equal(i.code, 7, name);
+  }
+});
+
+Deno.test("U7.3i: the profile is USERPROFILE, never HOME; a missing USERPROFILE warns", async () => {
+  const home = "D:\\home";
+  const env = { ...winEnv, HOME: home };
+  assert.equal((await runOs("windows", ["--state-dir", "D:\\home\\s", "check"], env, home)).err, profileWarning);
+  assert.equal((await runOs("windows", ["--state-dir", "C:\\Users\\me\\s", "check"], env, home)).err, "");
+  const none = await runOs("windows", ["--state-dir", "D:\\home\\s", "check"], { ...env, USERPROFILE: undefined }, home);
+  assert.equal(none.err, profileWarning);
+  assert.equal(none.code, 7);
+});
+
+Deno.test("U7.3i: macOS and Linux are unchanged", async () => {
+  for (const os of ["darwin", "linux"] as const) {
+    for (const name of ["check", "ack"]) {
+      const r = await runOs(os, ["--state-dir", "/srv/ew-state", name], {}, "/home/a");
+      assert.equal(r.err, "", `${os} ${name}`);
+      assert.equal(r.code, 7, `${os} ${name}`);
+      assert.equal(r.calls[0].dirs.state, "/srv/ew-state");
+    }
+  }
+});

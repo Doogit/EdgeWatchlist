@@ -27,14 +27,24 @@ const date = (v: unknown): string | null => (isDate(v) ? v : null);
 export const link = (v: unknown): string | null => (typeof v === "string" && v.length <= 300 && /^https:\/\/[\x21-\x7e]+$/.test(v) ? v : null);
 
 // The one row for `train`: undefined when no row names it; null (unknown) when more than one does, or when the
-// one row is malformed (status or as_of not a string, eol_date missing or neither null nor a string).
+// one row is malformed.
 function rowOf(rows: unknown[], train: string): EolRow | null | undefined {
-  const named = rows.filter((v) => isObj(v) && v.train === train) as Record<string, unknown>[];
+  const named = rows.filter((v) => isObj(v) && v.train === train);
   if (named.length === 0) return undefined;
-  const v = named[0];
-  if (named.length > 1 || !v || typeof v.status !== "string" || typeof v.as_of !== "string") return null;
+  return named.length > 1 ? null : eolRow(named[0]);
+}
+
+/** A published row, or null when malformed: status or as_of not a string, eol_date missing or neither null nor a string. */
+export function eolRow(v: unknown): EolRow | null {
+  if (!isObj(v) || typeof v.status !== "string" || typeof v.as_of !== "string") return null;
   if (!Object.hasOwn(v, "eol_date") || (v.eol_date !== null && typeof v.eol_date !== "string")) return null;
   return { status: v.status, eol_date: v.eol_date, source_url: link(v.source_url), as_of: v.as_of };
+}
+
+/** The status in words; `unknown (stale)` when a row was not re-checked within the stale limit. */
+export function eolLabel(row: EolRow | null, today: string): string {
+  const shown = eolDisplay(row, today);
+  return shown.status === "unknown" && shown.stale ? "unknown (stale)" : shown.status === "end_of_life" ? "end of life" : shown.status;
 }
 
 /** Catalog row for the device's train; the catalog slugs come from resolve (never looked up again here). */
@@ -72,7 +82,7 @@ export function deviceEol(
   }
   return {
     status: shown.status,
-    label: shown.status === "unknown" && shown.stale && row ? "unknown (stale)" : shown.status === "end_of_life" ? "end of life" : shown.status,
+    label: eolLabel(row, today),
     train,
     eol_date: row ? date(row.eol_date) : null,
     source_url: row ? row.source_url : null,

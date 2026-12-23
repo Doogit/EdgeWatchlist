@@ -1,6 +1,6 @@
 # CLI privacy harness (U4.11a)
 
-Checks that the CLI cannot send what a user runs anywhere (CLAUDE.md rule 3). The per-command cases
+Checks that the CLI cannot send what a user runs anywhere (D-38). The per-command cases
 (U4.11b) are in "Per-command cases" below.
 
 ## Two test steps

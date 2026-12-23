@@ -89,19 +89,6 @@ test("P4 (-) the secondary button style exists, uses theme tokens and no green",
   assert.doesNotMatch(rule, /green|lime|#0f0|#00ff00|rgb\(\s*0\s*,\s*255/i);
 });
 
-test("P5 (+) the table date reads as a date and time in UTC and gives the time element an ISO datetime value", () => {
-  const h = table([row()]);
-  assert.match(h, /Table as of <time[^>]*datetime="2026-12-02T12:00:00\.000Z"[^>]*>2026-12-02 12:00 UTC<\/time>;/i);
-  assert.doesNotMatch(visible(h), /2026-12-02T12:00:00Z/);
-});
-
-test("P6 (-) an unstated table date is plain text, with no time element", () => {
-  assert.match(table([row()]), /<time/);
-  const h = table([row({ as_of: "yesterday" })]);
-  assert.match(h, /Table as of an unstated date;/);
-  assert.doesNotMatch(h, /<time/);
-});
-
 test("P7 (+) only a cause sentence gets the body font; a version keeps the readout font", () => {
   const h = table([row(), row({ train: "7.4", status: "no_fix", lowest_clear: null, lowest_clear_kind: null })]);
   const cells = [...h.matchAll(/<td\b([^>]*data-label="Lowest version[^>]*)>/g)].map((m) => m[1]);

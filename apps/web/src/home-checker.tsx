@@ -4,7 +4,7 @@
 // or compared is shown as unverified (rule 2). Every fetched string renders as text (rule 5). No success styling
 // on not_listed or unknown: a clean-looking result would be a claim this page cannot make.
 import { type ReactNode, useState } from "react";
-import { type CheckDevice, type CheckItem, checkDevices, type DeviceRow } from "./check.ts";
+import { type CheckDevice, type CheckItem, checkDevices, type DeviceRow, listedUpTo } from "./check.ts";
 import { AddDevice } from "./check-page.tsx";
 import type { Load } from "./data.tsx";
 import { CveLink } from "./templates/links.tsx";
@@ -27,7 +27,7 @@ export function Checker({ load, onRetry, today, now }: { load: Load; onRetry: ()
   );
 }
 
-const fix = (f: NonNullable<CheckItem["fix"]>) => (f.kind === "first_fixed" ? `fixed in ${f.version}` : `later than ${f.version} is not listed`);
+const fix = (f: NonNullable<CheckItem["fix"]>) => (f.kind === "first_fixed" ? `fixed in ${f.version}` : listedUpTo(f.version));
 
 export function CheckerResult({ load, row, today, now, onRetry }: { load: Load; row: DeviceRow | null; today: string; now: () => Date; onRetry: () => void }) {
   // The wrapper in Checker is the one live region; no role here, so nothing is announced twice.

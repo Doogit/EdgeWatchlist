@@ -1,4 +1,4 @@
-// U4.11b: the `fetch(` lint (CLAUDE.md rule 3). Only the sync module may reach the network, so a
+// U4.11b: the `fetch(` lint (D-38). Only the sync module may reach the network, so a
 // fetch anywhere else in the CLI's code (its own files and the matcher and display files it imports)
 // fails. Other network APIs fail everywhere, sync included: sync uses fetch and nothing else.
 // The lint reads the source text; it catches careless code, not code written to beat it (a name built

@@ -255,6 +255,12 @@ insert into public.affected_entries (cve_id, container, vendor_raw, product_raw,
                                      rules, normalizer_version, entry_sha256)
 select c, 'cna', 'U216', 'U216 P1', pg_temp.vid('u216v'), pg_temp.pid('u216p1'), '[{"kind": "unspecified"}]'::jsonb, '7', repeat('b', 64)
   from (values ('CVE-2026-96020'), ('CVE-2026-96021'), ('CVE-2026-96022'), ('CVE-2026-96023'), ('CVE-2026-96024')) x (c);
+-- 96020 and 96022 also have an entry on u216p2, the second product their rows list, so those rows
+-- agree with their records (0032 re-queues a listed product with no entry).
+insert into public.affected_entries (cve_id, container, vendor_raw, product_raw, vendor_id, product_id,
+                                     rules, normalizer_version, entry_sha256)
+select c, 'cna', 'U216', 'U216 P2', pg_temp.vid('u216v'), pg_temp.pid('u216p2'), '[{"kind": "unspecified"}]'::jsonb, '7', repeat('b', 64)
+  from (values ('CVE-2026-96020'), ('CVE-2026-96022')) x (c);
 
 -- Entry versions of a CVE, and its pending renormalize_cve job's version ('-' for none).
 create function pg_temp.vers(cve text) returns text
