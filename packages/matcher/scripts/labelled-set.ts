@@ -3,11 +3,13 @@
 // unverified "version pattern not set" (never an any-version pattern).
 //
 //   npx tsx packages/matcher/scripts/labelled-set.ts --write                       writes test/labelled-baseline.tsv
+//   npx tsx packages/matcher/scripts/labelled-set.ts --accuracy [--today YYYY-MM-DD]  writes docs/labels/accuracy.json
 //   npx tsx packages/matcher/scripts/labelled-set.ts --gate [--base <ref>] [--today YYYY-MM-DD]
 //
 // Importing this file has no side effects, so the test runs it under Node and it loads under Deno with
 // read permission only. `git` runs only inside baselineAt, and only when --base is given.
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { evaluate } from "../src/evaluate.ts";
@@ -115,6 +117,7 @@ const BASELINE_PATH = "packages/matcher/test/labelled-baseline.tsv";
 const LABELS_PATH = "docs/labels/labelled-set.json";
 const RUNNER_PATH = "packages/matcher/scripts/labelled-set.ts";
 const BASELINE_URL = new URL("../test/labelled-baseline.tsv", import.meta.url);
+const ACCURACY_URL = new URL("../../../docs/labels/accuracy.json", import.meta.url);
 const EXCEPTIONS_URL = new URL("../test/labelled-exceptions.json", import.meta.url);
 const MIN_AFFECTED_LABELS = 20; // D-45: below this a vendor is "unvalidated"
 const BASELINE_HEADER = "cve_id\tvendor\tproduct\tversion\texpected\tstatus\treason";
@@ -459,6 +462,68 @@ export function baselineAt(ref: string, path: string): string | null {
   return show.stdout;
 }
 
+// ---- docs/labels/accuracy.json (U7.1) ----
+export interface VendorAccuracy extends VendorStats {
+  affected_unverified: number;
+  verdict_coverage: { definite: number; labels: number; rate: number | null };
+  catalog_coverage: { with_pattern: number; products: number; rate: number | null };
+}
+export interface Accuracy {
+  schema_version: string;
+  normalizer_version: string;
+  labels_sha256: string;
+  skips_total: number;
+  notes: Record<string, string>;
+  vendors: VendorAccuracy[];
+}
+
+const ACCURACY_NOTES = {
+  fn_rate: "Misses over affected labels. An affected label that came out unverified is not a miss; affected_unverified counts those.",
+  verdict_coverage: "Labelled versions that got a definite verdict, right or wrong. It describes the labelled sample, not what users run.",
+  catalog_coverage: "Catalog products whose versions can be checked, counted equally. A product without a version pattern is always unverified; one with a pattern can still be.",
+};
+// 4 decimals, so the text does not depend on the last digits of Math.log and Math.exp.
+const round4 = (x: number) => Math.round(x * 1e4) / 1e4;
+const rate = (k: number, n: number) => (n ? round4(k / n) : null);
+
+export function accuracyFigures(labelsText: string, records: LabelRecord[], catalog: CatalogFile[], skipsText: string | undefined): Accuracy {
+  if (skipsText === undefined) throw new Error("docs/labels/SKIPS.md is missing: a rate is not written without its skip count (D-45)");
+  const text = labelsText.replace(/\r\n/g, "\n");
+  const rows = evaluateLabels(JSON.parse(text).labels as Label[], records, catalog);
+  const skips = parseSkips(skipsText);
+  return {
+    schema_version: "1.0",
+    normalizer_version: NORMALIZER_VERSION,
+    labels_sha256: createHash("sha256").update(text).digest("hex"),
+    skips_total: Object.values(skips).reduce((a, b) => a + b, 0),
+    notes: ACCURACY_NOTES,
+    vendors: vendorReport(rows, skips).map((v) => {
+      const products = catalog.find((c) => c.vendor.slug === v.vendor)?.products ?? [];
+      const definite = v.labels - v.unverified;
+      const withPattern = products.filter((p) => p.version_pattern).length;
+      return {
+        ...v,
+        fn_rate: rate(v.misses, v.affected_labels),
+        fn_interval: v.fn_interval && [round4(v.fn_interval[0]), round4(v.fn_interval[1])],
+        agreement: rate(v.agreed, v.labels),
+        affected_unverified: rows.filter((r) => r.vendor === v.vendor && r.expected === "affected" && r.status === "unverified").length,
+        verdict_coverage: { definite, labels: v.labels, rate: rate(definite, v.labels) },
+        catalog_coverage: { with_pattern: withPattern, products: products.length, rate: rate(withPattern, products.length) },
+      };
+    }),
+  };
+}
+
+// The file's text. `generated_on` is the day the figures last changed: the previous file's date stays when
+// it is a real date and nothing else differs, so a rerun alone never changes the file.
+export function formatAccuracy(figures: Accuracy, previousText: string | undefined, today: string): string {
+  if (dayNumber(today) === null) throw new Error(`today is not a YYYY-MM-DD date: ${JSON.stringify(today)}`);
+  const { schema_version, ...rest } = figures;
+  const at = (generated_on: string) => `${JSON.stringify({ schema_version, generated_on, ...rest }, null, 2)}\n`;
+  const previous = previousText?.match(/"generated_on": "([^"]*)"/)?.[1];
+  return previous !== undefined && dayNumber(previous) !== null && at(previous) === previousText ? at(previous) : at(today);
+}
+
 // ---- The gate ----
 const readText = (url: URL): string | undefined => {
   try {
@@ -628,11 +693,20 @@ function main(argv: string[]): number {
     console.error("ERROR --today needs a YYYY-MM-DD date");
     return 1;
   }
-  const res = runGate({ today: todayArg ?? new Date().toISOString().slice(0, 10), base: baseArg });
+  const today = todayArg ?? new Date().toISOString().slice(0, 10);
+  if (argv.includes("--accuracy")) {
+    const labelsText = readFileSync(new URL("../../../docs/labels/labelled-set.json", import.meta.url), "utf8");
+    const records = JSON.parse(readFileSync(new URL("../fixtures/labelled-cves.json", import.meta.url), "utf8")) as LabelRecord[];
+    const skipsText = readText(new URL("../../../docs/labels/SKIPS.md", import.meta.url));
+    writeFileSync(ACCURACY_URL, formatAccuracy(accuracyFigures(labelsText, records, loadCatalog(), skipsText), readText(ACCURACY_URL), today));
+    console.log(`wrote ${fileURLToPath(ACCURACY_URL)}`);
+    return 0;
+  }
+  const res = runGate({ today, base: baseArg });
   for (const l of res.lines) console.log(l);
   for (const e of res.errors) console.error(`ERROR ${e}`);
   console.log(res.ok ? "labelled-set gate: ok" : `labelled-set gate: FAILED (${res.errors.length} error(s))`);
   return res.ok ? 0 : 1;
 }
 
-if (process.argv.includes("--write") || process.argv.includes("--gate")) process.exitCode = main(process.argv);
+if (["--write", "--accuracy", "--gate"].some((f) => process.argv.includes(f))) process.exitCode = main(process.argv);
