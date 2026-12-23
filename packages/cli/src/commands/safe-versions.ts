@@ -45,8 +45,8 @@ function windowText(coverage: unknown): string {
   return `CVEs published since ${since}${c.plus_kev === true ? ", plus KEV" : ""}`;
 }
 
-// A row's as_of is when its product's data last changed, not when the table was built, so an old one says nothing
-// and the date is not printed. This is the earliest row as_of by instant; a missing or malformed value gives null.
+// A row's as_of is the newest change to one of its product's CVE records, not when the table was built, so an old one
+// says nothing and the date is not printed. This is the earliest row as_of by instant; a missing or malformed value gives null.
 function earliestAsOf(rows: Row[]): string | null {
   const dates = rows.map((r) => (r as { as_of?: unknown }).as_of);
   const ok = (d: unknown): d is string => typeof d === "string" && RFC3339.test(d) && !Number.isNaN(Date.parse(d));

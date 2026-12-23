@@ -198,8 +198,9 @@ Deno.test("U4.8 (-): control characters in product, train and version are escape
 
 Deno.test("U4.8 (review r2 N2): the after-the-data warning reads the earliest as_of by instant, and a bad as_of gives none", async () => {
   const base = sample.safeVersions().rows[1];
-  const ahead = { ...base, train: "1.0", as_of: "2099-01-01T00:00:00Z" };
-  const current = { ...base, train: "2.0", as_of: "2026-12-02T10:00:00+05:00" };
+  // The limit is 2026-12-03T12:00Z. By instant `current` (09:00Z) is the earliest; as text `ahead` sorts first.
+  const ahead = { ...base, train: "1.0", as_of: "2026-12-03T13:00:00Z" };
+  const current = { ...base, train: "2.0", as_of: "2026-12-03T14:00:00+05:00" };
   for (const rows of [[ahead, current], [{ ...ahead, as_of: "" }], [{ ...ahead, as_of: "yesterday" }]]) {
     const text = (await safeVersions(await storeWith(rows), fresh)).out.join("\n");
     assert.ok(!text.includes("Warning:"), text);
