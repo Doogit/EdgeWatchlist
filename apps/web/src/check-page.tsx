@@ -5,7 +5,7 @@
 import { type ChangeEvent, memo, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { type CheckDevice, type CheckItem, checkDevices, type DeviceRow, editDevice, type ItemCache, listedUpTo, MAX_DEVICE_FILE_BYTES, newItemCache, openDeviceFile, readCatalog, saveDeviceFile, staleWarning } from "./check.ts";
 import { type Load, useData } from "./data.tsx";
-import { focusText } from "./page-focus.tsx";
+import { focusText, thenHeading } from "./page-focus.tsx";
 import { CveLink } from "./templates/links.tsx";
 
 const RECHECK_MS = 60_000; // staleness is checked again each minute while the tab stays open
@@ -137,7 +137,7 @@ export function CheckPage() {
         The page downloads the whole public data set, the same files for everyone, and checks your devices here in the browser. Your device list is not sent
         anywhere; save it to a file to keep it.
       </p>
-      <DataStatus load={load} onCancel={cancel} onRetry={retry} />
+      <DataStatus load={load} onCancel={thenHeading(cancel)} onRetry={thenHeading(retry)} />
       {warnings.length > 0 && (
         <div className="notice" role="status">
           {warnings.map((w) => (
@@ -302,7 +302,7 @@ export function AddDevice({ catalog, onAdd, showName = true, submitLabel = "Add"
       </label>{" "}
       <label>
         {/* Required, with a character that is not a space: the browser says so, and the button stays enabled and keeps focus. */}
-        Version <input autoComplete="off" required pattern=".*\S.*" value={version} onChange={(e) => setVersion(e.target.value)} />
+        Version <input autoComplete="off" required pattern=".*\S.*" title="Enter the version the device runs." value={version} onChange={(e) => setVersion(e.target.value)} />
       </label>{" "}
       {showName && (
         <>

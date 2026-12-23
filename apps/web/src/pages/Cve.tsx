@@ -10,6 +10,7 @@ import { Navigate, useParams } from "react-router";
 import { readCatalog, staleWarning, UNMAPPED_DEVICE_REASON, UNMAPPED_REASON } from "../check.ts";
 import { buildCveIndex, type CveIndex, lookupCve, parseCveId, readSignalsTable, readTextsTable, textsEntryOk } from "../cve-data.ts";
 import { useData } from "../data.tsx";
+import { thenHeading } from "../page-focus.tsx";
 import type { SyncResult } from "../sync.ts";
 import { Affected, eolOf, type ProductBlock, type VendorBlock } from "../templates/affected.tsx";
 import { Condition } from "../templates/condition.tsx";
@@ -239,7 +240,7 @@ function CveBody({ raw, id }: { raw: string; id: string }) {
           notices={
             <p role="status">
               Downloading the public data…{" "}
-              <button type="button" onClick={cancel}>
+              <button type="button" onClick={thenHeading(cancel)}>
                 Cancel
               </button>
             </p>
@@ -260,7 +261,7 @@ function CveBody({ raw, id }: { raw: string; id: string }) {
           notices={
             <div className="notice" role="alert">
               <p>The data could not be loaded, so this page cannot show this CVE: {result.reason}.</p>
-              <button type="button" onClick={retry}>
+              <button type="button" onClick={thenHeading(retry)}>
                 Try again
               </button>
             </div>

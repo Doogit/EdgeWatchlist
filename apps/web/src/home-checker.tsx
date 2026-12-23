@@ -3,10 +3,11 @@
 // live in component state only: never in a URL, storage or a request (rule 3, D-68). Anything that cannot be read
 // or compared is shown as unverified (rule 2). Every fetched string renders as text (rule 5). No success styling
 // on not_listed or unknown: a clean-looking result would be a claim this page cannot make.
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { type CheckDevice, type CheckItem, checkDevices, type DeviceRow, listedUpTo } from "./check.ts";
 import { AddDevice } from "./check-page.tsx";
 import type { Load } from "./data.tsx";
+import { focusText } from "./page-focus.tsx";
 import { CveLink } from "./templates/links.tsx";
 import { deviceEol } from "../../../packages/cli/src/eol.ts";
 
@@ -15,13 +16,19 @@ const TITLE_ID = "checker-title";
 
 export function Checker({ load, onRetry, today, now }: { load: Load; onRetry: () => void; today: string; now: () => Date }) {
   const [row, setRow] = useState<DeviceRow | null>(null);
+  const title = useRef<HTMLHeadingElement>(null);
+  // Try again goes away once used, so focus moves to this section's heading.
+  const retry = () => {
+    onRetry();
+    focusText(title.current);
+  };
   return (
     <section aria-labelledby={TITLE_ID} className="checker">
-      <h2 id={TITLE_ID}>Check one device</h2>
+      <h2 id={TITLE_ID} ref={title}>Check one device</h2>
       <AddDevice catalog={load.state === "done" && load.result.ok ? load.result.catalog : null} onAdd={setRow} showName={false} submitLabel="Check" />
       <p>Your device list stays in this browser.</p>
       <div aria-live="polite">
-        <CheckerResult load={load} row={row} today={today} now={now} onRetry={onRetry} />
+        <CheckerResult load={load} row={row} today={today} now={now} onRetry={retry} />
       </div>
     </section>
   );
