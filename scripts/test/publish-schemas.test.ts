@@ -81,6 +81,9 @@ test("the publisher's real output validates against every 1.x schema of its kind
     assert.ok(schemas.length > 0, `a schema exists for ${kind}`);
     const data = JSON.parse(textOf(p.body));
     for (const s of schemas) assert.deepEqual(validate(s, data), [], `${p.path} against ${s}`);
+    const declared = join(SCHEMA_DIR, `${kind}.${data.schema_version}.schema.json`);
+    const root = JSON.parse(readFileSync(declared, "utf8")) as Schema;
+    assert.deepEqual(unnamedKeys(data, root, root, "$"), [], `${p.path}: every key is named in ${declared}`);
   }
   assert.deepEqual([...seen].sort(), ["catalog", "index", "safe-versions", "signals", "texts", "vendor", "vendor-part"], "every published kind was checked");
   // With the real catalog rows (U3.10), the output is 1.1 and a real train's row reaches safe-versions (review r2 nit).
@@ -178,19 +181,37 @@ test("U3.7 the hostile record's vendor file validates against every vendor 1.x s
   for (const s of schemas) assert.deepEqual(validate(s, data), [], `${put.path} against ${s}`);
 });
 
-// Field walk (writer against schema): every key the publisher writes in a vendor file is named in the
-// `properties` of the schema for the minor its `schema_version` declares, following $ref, items and nested objects.
-// Validation alone cannot show it, because 1.x schemas allow unknown fields (D-47).
-type Schema = { $ref?: string; properties?: Record<string, Schema>; items?: Schema; definitions?: Record<string, Schema> };
+// Field walk (writer against schema): every key the publisher writes in a file is named in the `properties`
+// of the schema for the minor its `schema_version` declares, following $ref, allOf, items and nested objects.
+// Validation alone cannot show it, because 1.x schemas allow unknown fields (D-47). The walk stops at an object schema
+// that names no `properties`; the one such place is `adp_notes[].rules[]` in the vendor and vendor-part schemas.
+type Schema = { $ref?: string; allOf?: Schema[]; properties?: Record<string, Schema>; items?: Schema; definitions?: Record<string, Schema> };
+function propertiesOf(schema: Schema, root: Schema): Record<string, Schema> | undefined {
+  const s = schema.$ref ? (root.definitions?.[schema.$ref.replace("#/definitions/", "")] ?? {}) : schema;
+  const all = [...(s.allOf ?? []).map((x) => propertiesOf(x, root)), s.properties].filter((p) => p !== undefined);
+  return all.length > 0 ? Object.assign({}, ...all) : undefined;
+}
 function unnamedKeys(value: unknown, schema: Schema, root: Schema, at: string): string[] {
   const s = schema.$ref ? (root.definitions?.[schema.$ref.replace("#/definitions/", "")] ?? {}) : schema;
   if (Array.isArray(value)) return s.items ? value.flatMap((v, i) => unnamedKeys(v, s.items as Schema, root, `${at}[${i}]`)) : [];
-  if (value === null || typeof value !== "object" || !s.properties) return [];
-  return Object.entries(value as Record<string, unknown>).flatMap(([k, v]) => {
-    const p = s.properties?.[k];
-    return p ? unnamedKeys(v, p, root, `${at}.${k}`) : [`${at}.${k}`];
-  });
+  const properties = propertiesOf(s, root);
+  if (value === null || typeof value !== "object" || !properties) return [];
+  return Object.entries(value as Record<string, unknown>).flatMap(([k, v]) =>
+    Object.hasOwn(properties, k) ? unnamedKeys(v, properties[k], root, `${at}.${k}`) : [`${at}.${k}`],
+  );
 }
+
+test("unnamedKeys: an unnamed key is found in catalog (through allOf), safe-versions and signals, and a named one is not", () => {
+  const walk = (file: string, data: unknown) => {
+    const root = readJson(`schemas/v1/${file}`) as Schema;
+    return unnamedKeys(data, root, root, "$");
+  };
+  const alias = { source: "cna", vendor: "V", product: "P", reason: "r" };
+  assert.deepEqual(walk("catalog.1.1.schema.json", { vendors: [{ out_of_scope: [alias] }] }), []);
+  assert.deepEqual(walk("catalog.1.1.schema.json", { vendors: [{ out_of_scope: [{ ...alias, extra: 1 }] }] }), ["$.vendors[0].out_of_scope[0].extra"]);
+  assert.deepEqual(walk("safe-versions.1.1.schema.json", { rows: [{ train: "7.4", extra: 1 }] }), ["$.rows[0].extra"]);
+  assert.deepEqual(walk("signals.1.0.schema.json", { extra: 1 }), ["$.extra"]);
+});
 
 // Nit (#169 U4.18 r1 mapping-L3): a container whose picked-version CVSS metrics schema 1.x cannot hold is published as
 // `cvss_<container>_invalid: true` in vendor 1.1, which names it; the file still validates against every vendor 1.x.

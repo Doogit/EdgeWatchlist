@@ -55,10 +55,12 @@ function same(
   moved: ReadonlySet<string> | "any-to-no_fix" = new Set(),
   counts?: ReadonlyMap<string, number>,
   maxRise?: (train: string) => number,
+  onNow?: (rows: SafeVersionRow[]) => void, // src's own rows, so a caller need not build them again
 ): SafeVersionRow[] {
   const old = run(buildOld, inp);
   const budgetBefore = overBudgetBuildCount();
   const now = run(buildNew, inp);
+  if ("rows" in now) onNow?.(now.rows);
   // Over the rule cap, or over the check() work budget (the build reports it), rows take the capped shape.
   if (ruleCount(inp) > MAX_SAFE_VERSION_RULES || overBudgetBuildCount() > budgetBefore) return capped(inp, label, old, now);
   // A range rule whose prefix or softPrefix is not a string threw in the baseline; it now gives unparsed for every
@@ -296,6 +298,45 @@ test("(+) SVD-Q: generated clean tables with qualified unaffected rules give row
   }
   assert.ok(tables > 20, `only ${tables} generated tables hold a qualified unaffected rule`);
   assert.ok(reached > 100, `only ${reached} qualified unaffected rules reach the 1894 drop`);
+});
+
+// The other half of the 1894 drop: on a default-unknown entry the baseline clears the fix through the qualified rule
+// and src/ gives not_listed. The rows that move from clear_from to no_fix are SVD-1b's D-21 moves; the added rules
+// themselves leave a row's status and version in src/ as they were, or move it to unparsed with no version (mostly
+// because the added qualifiers take the product over the work budget).
+test("(+) SVD-Q2: qualified unaffected rules on default-unknown entries only keep a row or move it to unparsed, and reach the 1894 drop", () => {
+  let reached = 0;
+  let kept = 0;
+  for (const seed of SEEDS) {
+    const r = prng(seed + 100);
+    const add = prng(seed + 600);
+    for (let i = 0; i < INPUTS_PER_SEED; i++) {
+      const inp = genInput(r, true);
+      const without = buildNew(inp);
+      for (const e of inp.cves.flatMap((c) => c.entries)) {
+        if (e.defaultStatus !== "unknown" || e.platforms || !e.rules.every((x) => x.kind === "range" && x.status === "affected" && x.hiInclusive === false && typeof x.lo === "string")) continue;
+        const fix = pick(add, e.rules).hi as string;
+        const q: Rule = { ...ex(fix, "unaffected"), qualifier: pick(add, ["QTS", "CE"]) };
+        e.rules.push(q);
+        const installed = { version: fix, versionPattern: "^.+$" };
+        const [o, n] = [evalOld([e], installed), evalNew([e], installed)];
+        if (o.rule === q && o.status === "not_affected" && n.status === "not_listed") reached++;
+      }
+      let rows: SafeVersionRow[] = [];
+      same(inp, `SVD-Q2 seed ${seed} input ${i}`, "any-to-no_fix", undefined, undefined, (now) => {
+        rows = now;
+      });
+      assert.equal(rows.length, without.length, `SVD-Q2 seed ${seed} input ${i}: row count`);
+      for (const [k, x] of rows.entries()) {
+        const w = without[k];
+        const want = x.status === "unparsed" ? [w.train, "unparsed", null, null] : [w.train, w.status, w.lowest_clear, w.lowest_clear_kind];
+        assert.deepEqual([x.train, x.status, x.lowest_clear, x.lowest_clear_kind], want, `SVD-Q2 seed ${seed} input ${i}: train ${x.train}`);
+        if (x.status === "clear_from") kept++;
+      }
+    }
+  }
+  assert.ok(reached > 50, `only ${reached} qualified unaffected rules reach the 1894 drop`);
+  assert.ok(kept > 40, `only ${kept} rows keep their safe version`);
 });
 
 test("(+) SVD-1b: generated clean tables with default-unknown entries move rows only from clear_from to no_fix, and some do", () => {

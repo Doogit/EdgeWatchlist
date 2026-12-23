@@ -23,7 +23,7 @@ The project ran on Free until 2026-12-16 and is now on Pro (D-44); this table is
 | Database size | 500 MB per project | supabase.com pricing page |
 | Edge Function invocations | 500,000 per month | Supabase billing docs |
 | Pausing | Pauses after too little database activity over 7 days. A paused project can be restored for up to a year. Whether pg_cron activity alone counts is not documented: **verify** by test | supabase.com/docs/guides/platform/free-project-pausing |
-| Backups | None (**verify**) | supabase.com pricing page; no primary source confirmed it |
+| Backups | None. Pro: daily backups, kept 7 days; they leave out Storage objects. Point-in-time recovery is a paid add-on (about $100 a month for 7 days) | supabase.com/pricing and supabase.com/docs/guides/platform/backups, checked 21 Dec 2026 |
 | Edge Function limits | Free: 150 s wall clock, 2 s CPU time per request, 256 MB memory. Pro: 400 s wall clock, same CPU and memory. Batches are sized by CPU, not wall clock | supabase.com/docs/guides/functions/limits, checked 24 Nov 2026 |
 
 How the design fits:
