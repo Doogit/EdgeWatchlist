@@ -128,21 +128,21 @@
         0,
         0.1684
       ],
-      "unverified": 17,
-      "agreed": 13,
-      "agreement": 0.4333,
+      "unverified": 1,
+      "agreed": 29,
+      "agreement": 0.9667,
       "unvalidated": false,
       "skips": 1,
-      "affected_unverified": 11,
+      "affected_unverified": 0,
       "verdict_coverage": {
-        "definite": 13,
+        "definite": 29,
         "labels": 30,
-        "rate": 0.4333
+        "rate": 0.9667
       },
       "catalog_coverage": {
-        "with_pattern": 5,
+        "with_pattern": 6,
         "products": 6,
-        "rate": 0.8333
+        "rate": 1
       }
     },
     {
