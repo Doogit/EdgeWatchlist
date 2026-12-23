@@ -80,7 +80,7 @@ Removed 2026-12-08: the 2 WatchGuard Endpoint Security labels (CVE-2026-138722 a
 `accuracy.json` is generated from this set by `labelled-set.ts --accuracy`; do not edit it by hand. It is an internal file, not part of the published data contract (D-47). Rates are fractions from 0 to 1. Only vendors that have labels are listed.
 
 - `fn_rate`, `fn_interval`: the D-45 miss rate and its 95% interval. An `affected` label that came out `unverified` is not a miss, so read the rate with `affected_unverified` and `skips`.
-- `verdict_coverage`: labelled versions that got a definite verdict, right or wrong. It describes this sample, not what users run.
+- `verdict_coverage`: labelled versions that got a definite verdict, right or wrong. It describes this sample, not what users run. The run does not apply the catalog's `unverified_overrides` rows, so a labelled version on such a CVE can count as definite here and be `unverified` in published data (today CVE-2024-12805 on SonicOS 7.0.1-5165).
 - `catalog_coverage`: catalog products that have a version pattern, each counted once whatever its use. Without a pattern every version is `unverified`; with one, some still can be.
 - `generated_on`: the UTC day the file's content last changed, not the day the advisories were read.
 - `labels_sha256`: the hash of `labelled-set.json` only. The figures also depend on the CVE fixtures, the catalog and `SKIPS.md`; the staleness test covers them all.
