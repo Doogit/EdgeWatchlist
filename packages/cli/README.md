@@ -11,7 +11,8 @@ are built only by `.github/workflows/release.yml` on a version tag, with the per
 
 `check` matches a CSV inventory against the synced data and writes the output files to `<state>/output`
 (the run prints the folder). They list what each client runs and what is unpatched, so they are sensitive:
-the folder and files are owner-only (0700 and 0600) and stay on your machine. Exit 0: done, and at least one row got a verdict.
+they stay on your machine, and on macOS and Linux the folder and files are owner-only (0700 and 0600). On Windows
+the CLI sets no permissions (see `docs/cli-first-run.md` section 7). Exit 0: done, and at least one row got a verdict.
 Exit 1: a hard failure, such as no usable synced data (stale or missing), an unreadable input, or a local history file that cannot be read or saved; also a finished run where no row got a verdict (for example only out-of-scope products).
 Exit 2: `--strict` was given and something is unverified. See `docs/csv-spec.md` section 10.
 

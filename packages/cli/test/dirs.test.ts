@@ -1,5 +1,5 @@
 import { strict as assert } from "node:assert";
-import { checkPerms, ensureDir, isAbsolute, resolveDirs, writePrivateFile } from "../src/dirs.ts";
+import { checkPerms, ensureDir, isAbsolute, resolveDirs, stateDirOutsideProfile, writePrivateFile } from "../src/dirs.ts";
 
 // Unix-only tests (file modes, symlinks) are skipped on Windows.
 const isWindows = Deno.build.os === "windows";
@@ -97,6 +97,59 @@ Deno.test("isAbsolute windows: device-namespace prefixes are rejected", () => {
 Deno.test("isAbsolute unix: only a leading slash", () => {
   assert.equal(isAbsolute("/x", "linux"), true);
   for (const p of ["x", "C:/x", "", "./x"]) assert.equal(isAbsolute(p, "linux"), false, p);
+});
+
+// U7.3i: a pure string comparison, so these run on every OS.
+Deno.test("stateDirOutsideProfile: inside the profile (no warning)", () => {
+  const me = "C:\\Users\\me";
+  for (
+    const [dir, profile] of [
+      ["C:\\Users\\me\\ew-state", me],
+      ["C:\\Users\\me\\AppData\\Local\\EdgeWatchlist\\state", me],
+      ["C:\\Users\\me", me],
+      ["C:\\Users\\me\\", me],
+      ["C:\\Users\\me\\ew-state", "C:\\Users\\me\\"],
+      ["c:\\USERS\\Me\\ew-state", me],
+      ["C:/Users/me/ew-state", me],
+      ["C:\\Users\\me\\ew-state", "C:/Users/me"],
+      ["C:\\Users\\me\\.\\a\\..\\ew-state", me],
+      ["C:\\Users\\Public\\..\\me\\ew-state", me],
+      ["C:\\..\\..\\Users\\me\\ew-state", me], // ".." stops at the drive root
+      ["C:\\Users\\\\me\\ew-state", me],
+    ]
+  ) {
+    assert.equal(stateDirOutsideProfile(dir, profile), false, `${dir} in ${profile}`);
+  }
+});
+
+Deno.test("stateDirOutsideProfile: outside the profile (warning)", () => {
+  const me = "C:\\Users\\me";
+  for (
+    const dir of [
+      "C:\\ew-state",
+      "D:\\Users\\me\\ew-state",
+      "C:\\Users",
+      "C:\\Users\\me\\..\\Public",
+      "C:/Users/me/../Public",
+      "C:\\Users\\me\\...\\..\\Public", // Windows drops a name made only of dots and spaces
+      "C:\\Users\\me\\.. \\..\\Public",
+      "C:\\Users\\me\\ \\..\\Public",
+      "C:\\Users\\me2",
+      "C:\\Users\\me2\\ew-state",
+      "\\\\server\\share\\ew-state",
+      "\\\\C:\\Users\\me\\ew-state",
+      "C:\\Users\\ME~1\\ew-state", // an 8.3 short name is not expanded
+    ]
+  ) {
+    assert.equal(stateDirOutsideProfile(dir, me), true, dir);
+  }
+});
+
+Deno.test("stateDirOutsideProfile: a missing, relative or UNC USERPROFILE warns", () => {
+  for (const profile of [undefined, "", "Users\\me", "\\Users\\me", "C:Users\\me"]) {
+    assert.equal(stateDirOutsideProfile("C:\\Users\\me\\ew-state", profile), true, String(profile));
+  }
+  assert.equal(stateDirOutsideProfile("\\\\server\\home\\me\\ew-state", "\\\\server\\home\\me"), true);
 });
 
 Deno.test({

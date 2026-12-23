@@ -128,8 +128,11 @@ could plant a program that starts at sign-in.
 
 **A shared jump server.** Only with one profile per technician and the default state folder. A shared
 `--state-dir` is not protected by the CLI. On Windows, a `--state-dir` outside your user profile is
-not protected either. On macOS and Linux the CLI makes a missing `--state-dir` folder 0700, but it
-never changes the mode of one that already exists, so set that yourself.
+not protected either: `check` and `ack` print one warning about it and carry on. The CLI compares only
+the path and does not read the folder's access rules, so no warning does not mean the folder is
+private. A folder inside your profile can have looser rules, a junction there can point somewhere
+else, and the default folder is not checked. On macOS and Linux the CLI makes a missing `--state-dir`
+folder 0700, but it never changes the mode of one that already exists, so set that yourself.
 
 **An RMM task running as SYSTEM.** Not supported in v1. The state would sit in the SYSTEM profile,
 the RMM tool may forward the output off the machine, and the binary can read and write the whole
