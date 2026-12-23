@@ -1,7 +1,8 @@
 // U4.20 set A rows (D-49): one CSV row per labelled pair in docs/labels/labelled-set.json. The vendor and
 // product cells are the frozen record's own CNA strings for the labelled product (a catalog alias match), so
 // the row runs the CLI's CSV parse, catalog resolve and vendor-file read. Expected values are the labels.
-import { aliasKey, aliasMap, type CatalogFile, catalogFiles, type Fixture, readFixtures, ROOT } from "./inventory-fixtures.ts";
+import { HEADER } from "../check-fixtures.ts";
+import { aliasKey, aliasMap, type CatalogFile, catalogFiles, cell, type Fixture, readFixtures, ROOT } from "./inventory-fixtures.ts";
 
 export type Label = { cve_id: string; vendor: string; product: string; version: string; expected: string };
 export type ARow = { label: Label; vendor: string; product: string };
@@ -43,4 +44,9 @@ export function aRowsFrom(labels: Label[], fixtures: Fixture[], files: CatalogFi
     rows.push({ label, vendor: entry.vendor as string, product: entry.product as string });
   }
   return { labels, rows, skipped, fixtures, files };
+}
+
+/** The set A rows as CSV lines, header first; row i is CSV line i + 2. */
+export function aLines(rows: ARow[]): string[] {
+  return [HEADER, ...rows.map((r, i) => `Lab-A,a-${i},${cell(r.vendor)},${cell(r.product)},${cell(r.label.version)},,,`)];
 }
