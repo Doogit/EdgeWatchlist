@@ -25,15 +25,18 @@ export const thenHeading = (act: () => void) => () => {
 
 /**
  * Gives each route its title and, on a change of route, moves focus to the new page's heading. A page opened by a link
- * starts at its top; on Back or Forward the place is left to the browser, which returns to it when the page is as long.
+ * starts at its top. On Back the browser returns to the place left before the page is drawn again, so it stops short when
+ * the page it leaves is shorter; the place is noted when a link is used and set again once the page is drawn.
  */
 export function RouteFocus() {
   const route = useLocation();
   const shown = useRef<string | null>(null);
   const byLink = useRef(false);
+  const left = useRef(new Map<string, number>()); // the place left, by path; in memory only
   useEffect(() => {
     const note = (e: MouseEvent) => {
       byLink.current = e.target instanceof Element && e.target.closest("a") !== null;
+      if (byLink.current && shown.current !== null) left.current.set(shown.current, window.scrollY);
     };
     document.addEventListener("click", note, true); // Enter on a link is a click too
     return () => document.removeEventListener("click", note, true);
@@ -44,9 +47,11 @@ export function RouteFocus() {
     document.title = titleOf(path);
     // A CVE address in lower case is replaced by the upper-case one: the same page.
     if (shown.current !== null && shown.current.toLowerCase() !== path.toLowerCase()) {
-      if (byLink.current) window.scrollTo(0, 0);
+      const place = byLink.current ? 0 : left.current.get(path);
+      if (place !== undefined) window.scrollTo(0, place);
       focusPageHeading();
     }
+    left.current.delete(path); // used once: a page left by Forward notes no place, so an old one must not stay
     shown.current = path;
     byLink.current = false;
   }, [route]);
