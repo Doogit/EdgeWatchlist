@@ -16,7 +16,7 @@
 {"line":16,"outcome":"checked","why":"csv-spec s5: vendor/product resolve to one catalog product with a version_pattern and the version matches it"}
 {"line":17,"outcome":"unverified","code":"version_pattern_failed","why":"csv-spec s9: product resolves but the version does not fully match the catalog version_pattern (ASA pattern narrowed to 9.x after this file was written; was checked)"}
 {"line":18,"outcome":"unverified","code":"version_pattern_failed","why":"csv-spec s9: product resolves but the version does not fully match the catalog version_pattern"}
-{"line":19,"outcome":"unverified","code":"version_pattern_missing","why":"csv-spec s9: product resolves but the catalog product has no version_pattern"}
+{"line":19,"outcome":"checked","why":"csv-spec s5: vendor/product resolve to one catalog product with a version_pattern and the version matches it"}
 {"line":20,"outcome":"unverified","code":"version_pattern_missing","why":"csv-spec s9: product resolves but the catalog product has no version_pattern"}
 {"line":21,"outcome":"unverified","code":"version_pattern_missing","why":"csv-spec s9: product resolves but the catalog product has no version_pattern"}
 {"line":22,"outcome":"unverified","code":"version_pattern_missing","why":"csv-spec s9: product resolves but the catalog product has no version_pattern"}
@@ -45,6 +45,6 @@
 {"line":45,"outcome":"unverified","code":"conflicting_duplicate","why":"csv-spec s5/s9: same client+device as line 46 with different vendor/product/version; every row of the device is unverified"}
 {"line":46,"outcome":"unverified","code":"conflicting_duplicate","why":"csv-spec s5/s9: same client+device as line 45 with different vendor/product/version; every row of the device is unverified"}
 {"line":47,"outcome":"unverified","code":"version_pattern_missing","why":"csv-spec s9: product resolves but the catalog product has no version_pattern"}
-{"line":48,"outcome":"unverified","code":"version_pattern_missing","why":"csv-spec s9: product resolves but the catalog product has no version_pattern"}
-{"line":49,"outcome":"unverified","code":"duplicate_repeat","why":"csv-spec s5: 'cedar legal' merges with 'Cedar Legal'; repeat of line 48 (same vendor/product/version), ignored; line 48 is unverified (version_pattern_missing: SonicOS has no version_pattern), so this row is unverified too. spec gap: spec does not say what a repeat of an unverified row reports"}
-{"line":50,"outcome":"unverified","code":"version_pattern_missing","why":"csv-spec s9: product resolves but the catalog product has no version_pattern"}
+{"line":48,"outcome":"checked","why":"csv-spec s5: vendor/product resolve to one catalog product with a version_pattern and the version matches it"}
+{"line":49,"outcome":"checked","code":"duplicate_repeat","why":"csv-spec s5: client spelling 'cedar legal' merges with 'Cedar Legal' (key rule s3); same vendor, product and version as line 48, so a repeat; line 48 is checked. Also a client_spelling_merged warning"}
+{"line":50,"outcome":"checked","why":"csv-spec s5: vendor/product resolve to one catalog product with a version_pattern and the version matches it"}

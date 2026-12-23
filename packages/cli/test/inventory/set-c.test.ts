@@ -126,11 +126,17 @@ Deno.test("U7.9 set C: every row ends checked, unverified or out of scope, and n
 // are pinned by line, printed on every run for the launch notes, and never excuse any other row.
 //   16 FortiOS 7.0.0 from FortiManager os_ver alone; 42/44 client-name drift ("Acme Dental" vs "Acme Dental LLC")
 // Line 17 (ASA ROM monitor 1.1.15) left the list when the catalog's ASA pattern was narrowed to 9.x.
+// Panel 2026-12-23 (3 of 3), when SonicOS got a pattern: 48/50 client-name drift ("Cedar Legal" vs "Cedar Legal PC").
+// 19 is a correct SonicOS version with its product-name prefix ("SonicOS 7.0.1-5145"), which the pattern accepts and
+// which gives the same verdicts as the bare version; it is not a wrong version, so the launch notes count it apart.
 // Each is pinned by line and its x_raw_id, so moving rows cannot shift the excuse onto another row.
 const PINNED: Array<[number, string]> = [
   [16, "FAKE-CID0131"],
+  [19, "FAKE-CID0134"],
   [42, "FAKE-CID0157"],
   [44, "FAKE-CID0159"],
+  [48, "FAKE-CID0163"],
+  [50, "FAKE-CID0165"],
 ];
 const UNDETECTABLE = PINNED.map(([line]) => line);
 
