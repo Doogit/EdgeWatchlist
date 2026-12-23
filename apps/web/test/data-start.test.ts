@@ -139,6 +139,7 @@ function installDom(hash: string) {
     navigator: { userAgent: "node" },
     HTMLIFrameElement: class {},
     getSelection: () => null,
+    scrollTo: () => {},
   });
   const g = globalThis as Record<string, unknown>;
   g.window = window;
