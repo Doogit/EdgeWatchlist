@@ -1,0 +1,203 @@
+{
+  "schema_version": "1.0",
+  "generated_on": "2026-12-23",
+  "normalizer_version": "12",
+  "labels_sha256": "1a11c0c5c868776f72eb97a5d1a724f8dbff7c0dcb87133382d719f78a4573c0",
+  "skips_total": 28,
+  "notes": {
+    "fn_rate": "Misses over affected labels. An affected label that came out unverified is not a miss; affected_unverified counts those.",
+    "verdict_coverage": "Labelled versions that got a definite verdict, right or wrong. It describes the labelled sample, not what users run.",
+    "catalog_coverage": "Catalog products whose versions can be checked, counted equally. A product without a version pattern is always unverified; one with a pattern can still be."
+  },
+  "vendors": [
+    {
+      "vendor": "cisco",
+      "labels": 35,
+      "affected_labels": 22,
+      "misses": 0,
+      "fn_rate": 0,
+      "fn_interval": [
+        0,
+        0.1544
+      ],
+      "unverified": 24,
+      "agreed": 11,
+      "agreement": 0.3143,
+      "unvalidated": false,
+      "skips": 12,
+      "affected_unverified": 15,
+      "verdict_coverage": {
+        "definite": 11,
+        "labels": 35,
+        "rate": 0.3143
+      },
+      "catalog_coverage": {
+        "with_pattern": 17,
+        "products": 48,
+        "rate": 0.3542
+      }
+    },
+    {
+      "vendor": "fortinet",
+      "labels": 35,
+      "affected_labels": 23,
+      "misses": 0,
+      "fn_rate": 0,
+      "fn_interval": [
+        0,
+        0.1482
+      ],
+      "unverified": 0,
+      "agreed": 35,
+      "agreement": 1,
+      "unvalidated": false,
+      "skips": 0,
+      "affected_unverified": 0,
+      "verdict_coverage": {
+        "definite": 35,
+        "labels": 35,
+        "rate": 1
+      },
+      "catalog_coverage": {
+        "with_pattern": 18,
+        "products": 34,
+        "rate": 0.5294
+      }
+    },
+    {
+      "vendor": "pfsense",
+      "labels": 26,
+      "affected_labels": 22,
+      "misses": 0,
+      "fn_rate": 0,
+      "fn_interval": [
+        0,
+        0.1544
+      ],
+      "unverified": 0,
+      "agreed": 24,
+      "agreement": 0.9231,
+      "unvalidated": false,
+      "skips": 7,
+      "affected_unverified": 0,
+      "verdict_coverage": {
+        "definite": 26,
+        "labels": 26,
+        "rate": 1
+      },
+      "catalog_coverage": {
+        "with_pattern": 2,
+        "products": 4,
+        "rate": 0.5
+      }
+    },
+    {
+      "vendor": "qnap",
+      "labels": 35,
+      "affected_labels": 21,
+      "misses": 0,
+      "fn_rate": 0,
+      "fn_interval": [
+        0,
+        0.1611
+      ],
+      "unverified": 22,
+      "agreed": 13,
+      "agreement": 0.3714,
+      "unvalidated": false,
+      "skips": 8,
+      "affected_unverified": 14,
+      "verdict_coverage": {
+        "definite": 13,
+        "labels": 35,
+        "rate": 0.3714
+      },
+      "catalog_coverage": {
+        "with_pattern": 16,
+        "products": 38,
+        "rate": 0.4211
+      }
+    },
+    {
+      "vendor": "sonicwall",
+      "labels": 30,
+      "affected_labels": 20,
+      "misses": 0,
+      "fn_rate": 0,
+      "fn_interval": [
+        0,
+        0.1684
+      ],
+      "unverified": 17,
+      "agreed": 13,
+      "agreement": 0.4333,
+      "unvalidated": false,
+      "skips": 1,
+      "affected_unverified": 11,
+      "verdict_coverage": {
+        "definite": 13,
+        "labels": 30,
+        "rate": 0.4333
+      },
+      "catalog_coverage": {
+        "with_pattern": 5,
+        "products": 6,
+        "rate": 0.8333
+      }
+    },
+    {
+      "vendor": "ubiquiti",
+      "labels": 29,
+      "affected_labels": 20,
+      "misses": 0,
+      "fn_rate": 0,
+      "fn_interval": [
+        0,
+        0.1684
+      ],
+      "unverified": 10,
+      "agreed": 19,
+      "agreement": 0.6552,
+      "unvalidated": false,
+      "skips": 0,
+      "affected_unverified": 6,
+      "verdict_coverage": {
+        "definite": 19,
+        "labels": 29,
+        "rate": 0.6552
+      },
+      "catalog_coverage": {
+        "with_pattern": 20,
+        "products": 38,
+        "rate": 0.5263
+      }
+    },
+    {
+      "vendor": "watchguard",
+      "labels": 32,
+      "affected_labels": 20,
+      "misses": 0,
+      "fn_rate": 0,
+      "fn_interval": [
+        0,
+        0.1684
+      ],
+      "unverified": 30,
+      "agreed": 2,
+      "agreement": 0.0625,
+      "unvalidated": false,
+      "skips": 0,
+      "affected_unverified": 19,
+      "verdict_coverage": {
+        "definite": 2,
+        "labels": 32,
+        "rate": 0.0625
+      },
+      "catalog_coverage": {
+        "with_pattern": 2,
+        "products": 5,
+        "rate": 0.4
+      }
+    }
+  ]
+}
