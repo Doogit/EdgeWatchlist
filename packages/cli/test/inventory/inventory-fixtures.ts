@@ -45,6 +45,8 @@ export async function storeFrom(
 ): Promise<Store & { files: Map<string, Uint8Array> }> {
   const cat = opts.files ?? (await catalogFiles());
   const where = aliasMap(cat);
+  // Products flagged partial_exact_lists, normalised as ingest does; their fixture records are all vendor-filed.
+  const partial = new Set<string>(cat.flatMap((file) => file.products.filter((p: Json) => p.partial_exact_lists === true).map((p: Json) => p.slug)));
   const catalog: Json = {
     schema_version: "1.1",
     coverage: { since: "2024-01-01", plus_kev: true },
@@ -76,7 +78,7 @@ export async function storeFrom(
     for (const a of f.affected) {
       const hit = where.get(aliasKey(a.vendor ?? "", a.product ?? ""));
       if (!hit) continue;
-      const e = normalizeEntry(a);
+      const e = normalizeEntry(a, partial.has(hit.product) ? { filedByVendor: true, partialList: true } : undefined);
       const list = byVendor.get(hit.vendor) ?? [];
       byVendor.set(hit.vendor, list);
       list.push({ product: hit.product, product_raw: a.product, default_status: e.defaultStatus, platforms: e.platforms ?? [], rules: e.rules });
