@@ -451,6 +451,7 @@ test("(+) SVD-2: the 402 pilot records, per product with its catalog pattern, gi
   // D-21 (not_listed is not safe): the only rows the fix moves, clear_from to no_fix. Each train's CVEs all mention
   // it and all have default unknown, so the versions above the given one are not listed.
   const MOVED = new Map<string, string[]>([
+    ["SonicWall / SonicOS", ["7.3", "8.2"]],
     ["SonicWall / SMA1000", ["12.4", "12.5"]],
     ["SonicWall / Global Management System (GMS)", ["9.5"]],
     ["SonicWall / Network Security Manager (NSM)", ["4.3"]],
