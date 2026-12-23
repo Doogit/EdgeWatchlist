@@ -6,6 +6,7 @@
 // and the golden file's row count.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { evaluate, type Installed } from "../src/evaluate.ts";
 import { normalizeEntry } from "../src/normalize.ts";
@@ -78,6 +79,19 @@ interface VendorStats {
   unvalidated: boolean;
   skips: number;
 }
+interface VendorAccuracy extends VendorStats {
+  affected_unverified: number;
+  verdict_coverage: { definite: number; labels: number; rate: number | null };
+  catalog_coverage: { with_pattern: number; products: number; rate: number | null };
+}
+interface Accuracy {
+  schema_version: string;
+  normalizer_version: string;
+  labels_sha256: string;
+  skips_total: number;
+  notes: Record<string, string>;
+  vendors: VendorAccuracy[];
+}
 interface PropertyCase {
   id: string;
   device: string;
@@ -109,6 +123,8 @@ interface LabelledSetApi {
   formatBaseline(rows: Row[]): string;
   parseBaseline(text: string): Row[];
   baselineAt(ref: string, path: string): string | null;
+  accuracyFigures(labelsText: string, records: LabelRecord[], catalog: CatalogFile[], skipsText: string | undefined): Accuracy;
+  formatAccuracy(figures: Accuracy, previousText: string | undefined, today: string): string;
   runGate(opts: GateOptions): { ok: boolean; errors: string[]; lines: string[] };
 }
 
@@ -572,6 +588,68 @@ test("stale baseline: a baseline that differs from current verdicts fails the ga
   const res = runGate({ today: TODAY, baselineText: lines.join("\n") });
   assert.equal(res.ok, false);
   assert.ok(res.errors.some((e) => /stale|differ/i.test(e)), res.errors.join("\n"));
+});
+
+// ---- docs/labels/accuracy.json (U7.1) ----
+const labelsText = read("../../../docs/labels/labelled-set.json");
+const skipsText = read("../../../docs/labels/SKIPS.md");
+const accuracyApi = (): LabelledSetApi => {
+  assert.equal(typeof api().accuracyFigures, "function", "the runner has no accuracyFigures yet");
+  return api();
+};
+
+test("accuracy figures: verdict and catalog coverage carry counts and a rate; a wrong definite answer still counts as definite", () => {
+  // Three affected labels: found, missed (3.0.0 is outside the record's range), and a product with no pattern.
+  const synthLabels = [lbl("CVE-1", "acme-os", "1.5.0"), lbl("CVE-2", "acme-os", "3.0.0"), lbl("CVE-3", "acme-box", "1.5.0")];
+  const synthRecords = [rec("CVE-1", [rangeEntry("Acme", "Acme OS")]), rec("CVE-2", [rangeEntry("Acme", "Acme OS")]), rec("CVE-3", [rangeEntry("Acme", "Acme Box")])];
+  const text = JSON.stringify({ labels: synthLabels }, null, 2);
+  const skips = "| CVE | Vendor | Reason |\n|---|---|---|\n| CVE-9 | acme | no range |\n";
+  const { accuracyFigures } = accuracyApi();
+  const figures = accuracyFigures(text, synthRecords, synthCatalog, skips);
+  assert.equal(figures.schema_version, "1.0");
+  assert.equal(figures.normalizer_version, NORMALIZER_VERSION);
+  assert.equal(figures.skips_total, 1);
+  assert.equal(figures.labels_sha256, createHash("sha256").update(text).digest("hex"));
+  assert.equal(figures.vendors.length, 1);
+  const [acme] = figures.vendors;
+  assert.deepEqual(acme.verdict_coverage, { definite: 2, labels: 3, rate: 0.6667 });
+  assert.deepEqual(acme.catalog_coverage, { with_pattern: 1, products: 2, rate: 0.5 });
+  assert.equal(acme.unverified, 1);
+  assert.equal(acme.affected_unverified, 1);
+  assert.equal(acme.misses, 1);
+  assert.equal(acme.fn_rate, 0.3333);
+  assert.equal(acme.skips, 1);
+  // The hash does not depend on the checkout's line endings.
+  assert.equal(accuracyFigures(text.replace(/\n/g, "\r\n"), synthRecords, synthCatalog, skips).labels_sha256, figures.labels_sha256);
+  // D-45: a rate is never written without its skip count.
+  assert.throws(() => accuracyFigures(text, synthRecords, synthCatalog, undefined), /SKIPS\.md/);
+});
+
+test("accuracy file: a rerun with the same figures keeps the date; a changed figure or an invalid date takes today's", () => {
+  const { accuracyFigures, formatAccuracy } = accuracyApi();
+  const figures = accuracyFigures(labelsText, records, catalog, skipsText);
+  const first = formatAccuracy(figures, undefined, "2026-01-02");
+  assert.equal(JSON.parse(first).generated_on, "2026-01-02");
+  assert.equal(formatAccuracy(figures, first, "2026-03-04"), first);
+  assert.equal(JSON.parse(formatAccuracy({ ...figures, skips_total: figures.skips_total + 1 }, first, "2026-03-04")).generated_on, "2026-03-04");
+  assert.equal(JSON.parse(formatAccuracy(figures, first.replace("2026-01-02", "2026-02-31"), "2026-03-04")).generated_on, "2026-03-04");
+  assert.throws(() => formatAccuracy(figures, undefined, "yesterday"), /YYYY-MM-DD/);
+});
+
+test("accuracy file: the committed docs/labels/accuracy.json matches the current figures; a changed label makes it stale", () => {
+  const { accuracyFigures, formatAccuracy } = accuracyApi();
+  const url = new URL("../../../docs/labels/accuracy.json", import.meta.url);
+  assert.ok(existsSync(url), "docs/labels/accuracy.json is missing: run the runner with --accuracy");
+  const committed = readFileSync(url, "utf8").replace(/\r\n/g, "\n");
+  // formatAccuracy keeps the committed date only when it is a real date and every figure matches, so equal
+  // text means the file is fresh.
+  const fresh = (text: string) => formatAccuracy(accuracyFigures(text, records, catalog, skipsText), committed, "1999-01-01");
+  assert.equal(committed, fresh(labelsText), "docs/labels/accuracy.json is stale: run the runner with --accuracy");
+  const doc = JSON.parse(labelsText) as { labels: Label[] };
+  doc.labels[0].expected = doc.labels[0].expected === "affected" ? "not_affected" : "affected";
+  const before = JSON.parse(committed).vendors;
+  const after = JSON.parse(fresh(JSON.stringify(doc))).vendors;
+  assert.notDeepEqual(after, before, "a changed label changes a vendor's figures, not only the hash");
 });
 
 test("report line: a vendor under 20 affected labels is printed UNVALIDATED; one at 20 or more is not", () => {
