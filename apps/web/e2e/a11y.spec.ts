@@ -139,6 +139,23 @@ test.describe("with data", () => {
     expect(await page.evaluate(() => scrollY)).toBe(250);
   });
 
+  test("A4d. Back returns to the place left on /check when it is further down than the CVE page is long", async ({ page }) => {
+    await openList(page, Array.from({ length: 10 }, (_, i) => two[i % 2] as DeviceRow));
+    await page.setViewportSize({ width: 1280, height: 300 });
+    for (let visit = 0; visit < 2; visit++) {
+      await page.getByRole("link", { name: "details" }).last().focus();
+      const left = await page.evaluate(() => scrollY);
+      await page.keyboard.press("Enter");
+      await expect(heading(page)).toHaveText(/^CVE-/);
+      expect(left).toBeGreaterThan(await page.evaluate(() => document.documentElement.scrollHeight));
+      await page.goBack();
+      await expect(heading(page)).toHaveText("Check your devices");
+      await expect(heading(page)).toBeFocused();
+      await page.waitForTimeout(300);
+      expect(await page.evaluate(() => scrollY)).toBe(left);
+    }
+  });
+
   test("A4c. a lower-case CVE address opened directly takes no focus when it is replaced", async ({ page }) => {
     await page.goto(`/#/cve/${ID.toLowerCase()}`);
     await expect(page).toHaveURL(new RegExp(`${ID}$`));
