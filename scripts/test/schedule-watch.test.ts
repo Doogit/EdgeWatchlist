@@ -617,6 +617,10 @@ test("weekly.yml: the day-45 check cannot stop the issue step, the state check a
   const issue = steps.findIndex((s) => /gh issue (create|comment)/.test(s.run ?? ""));
   assert.ok(issue > age, "the issue step follows the age step");
   assert.equal(normIf(steps[issue].if), "steps.age.outcome=='failure'");
+  // Anyone can open an issue with this title, so only the bot's own issue is reused.
+  assert.match(steps[issue].run ?? "", /gh api\b.*issues\?state=open&creator=github-actions%5Bbot%5D/);
+  assert.match(steps[issue].run ?? "", /select\(\.pull_request == null and \.title == env\.TITLE\) \| \.number/);
+  assert.doesNotMatch(steps[issue].run ?? "", /gh issue list/);
   const state = steps.findIndex((s) => /schedule-watch\.ts\s+--watched-except/.test(s.run ?? ""));
   assert.ok(state > issue, "the state check follows the issue step");
   assert.equal(normIf(steps[state].if), "!cancelled()&&steps.deps.outcome=='success'");

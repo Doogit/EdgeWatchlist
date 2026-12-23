@@ -82,8 +82,9 @@ jobs:
           fi
           export TITLE="Scheduled workflows stop at 60 days without activity"
           body="The last commit on $BRANCH was $days days ago ($last). At 60 days GitHub disables scheduled workflows, including the ops check (D-44). Push any commit to $BRANCH to reset the clock, then close this issue. If they were already disabled, re-enable them on the Actions tab."
-          open=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 200 --json number,title \
-            --jq '[.[] | select(.title == env.TITLE)][0].number // empty')
+          # Only an issue this workflow opened is reused: anyone can open one with the same title.
+          open=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
+            --jq '.[] | select(.pull_request == null and .title == env.TITLE) | .number' | sed -n '1p')
           if [ -n "$open" ]; then
             gh issue comment "$open" --repo "$GITHUB_REPOSITORY" --body "Still no commit: $days days. $body"
           else
