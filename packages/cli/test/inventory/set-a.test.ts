@@ -9,9 +9,9 @@
 import { strict as assert } from "node:assert";
 import type { CheckResult } from "../../src/check.ts";
 import { runCheck } from "../../src/check.ts";
-import { csv, fresh, HEADER } from "../check-fixtures.ts";
-import { cell, storeFrom } from "./inventory-fixtures.ts";
-import { aRows } from "./set-a.ts";
+import { csv, fresh } from "../check-fixtures.ts";
+import { storeFrom } from "./inventory-fixtures.ts";
+import { aLines, aRows } from "./set-a.ts";
 import { STATIC_CATALOG, STATIC_FIXTURES, STATIC_LABELS } from "./static-data.ts";
 
 /** D-45: a vendor's verdicts count as validated only with at least this many `affected` labels. */
@@ -20,8 +20,7 @@ const D45_MINIMUM = 20;
 async function setA() {
   const a = await aRows();
   const store = await storeFrom(a.fixtures, { files: a.files });
-  const lines = [HEADER, ...a.rows.map((r, i) => `Lab-A,a-${i},${cell(r.vendor)},${cell(r.product)},${cell(r.label.version)},,,`)];
-  const out = await runCheck({ csv: csv(lines), store, now: fresh });
+  const out = await runCheck({ csv: csv(aLines(a.rows)), store, now: fresh });
   assert.ok(out.ok, out.ok ? "" : out.message);
   return { ...a, result: out.result };
 }
