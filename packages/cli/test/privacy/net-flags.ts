@@ -70,8 +70,8 @@ const MATCHER_RUN = [
 ].join("\n");
 
 export const ALLOWED_RUNS: readonly string[] = [
-  "deno check supabase/functions/*/index.ts",
-  "deno test --allow-env=EDGE_FUNCTION_SECRET supabase/functions/",
+  "DENO_NO_PACKAGE_JSON=1 deno check --frozen supabase/functions/*/index.ts",
+  "DENO_NO_PACKAGE_JSON=1 deno test --frozen --allow-env=EDGE_FUNCTION_SECRET supabase/functions/",
   MATCHER_RUN,
   CLI_RUN,
   NET_RUN,
@@ -497,7 +497,7 @@ const STEP_ENV: Readonly<Record<string, string>> = { NO_COLOR: "1" };
 
 // ---- deno flag rules (deno.json tasks and each allowlisted run) ----
 
-const ALLOWED_FLAGS = new Set(["--config", "--no-config", "--allow-read", "--allow-write", "--allow-env", "--cached-only", "--no-remote", "--no-npm"]);
+const ALLOWED_FLAGS = new Set(["--config", "--no-config", "--allow-read", "--allow-write", "--allow-env", "--cached-only", "--frozen", "--no-remote", "--no-npm"]);
 const ALLOWED_IGNORE = new Set(["--ignore=**/*.net.test.ts", "--ignore=**/*.net.test.ts,**/*.unscoped.test.ts"]);
 const OPERATOR = /^[;&|()`]$/;
 
