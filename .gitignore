@@ -19,4 +19,6 @@ docs/pilot/2026-12-04-intake-form.md
 docs/pilot/2026-12-04-recruitment-note.md
 prompts/
 deno.lock
+# The root lock pins the Edge Functions' packages; the weekly osv-scanner job reads it.
+!/deno.lock
 packages/cli/test/privacy/.audit.jsonl

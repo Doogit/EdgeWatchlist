@@ -35,7 +35,7 @@ npm run typecheck
 npm test
 ```
 
-Edge Functions use Deno: `deno check supabase/functions/*/index.ts`.
+Edge Functions use Deno: `deno check supabase/functions/*/index.ts`. Their packages are pinned to exact versions, with hashes in the root `deno.lock`. To change one, edit every import of it, delete `deno.lock`, then run `DENO_NO_PACKAGE_JSON=1 deno check supabase/functions/*/index.ts supabase/functions/ingest-cves/fetch_test.ts` and commit the new file.
 
 ## Pull requests
 

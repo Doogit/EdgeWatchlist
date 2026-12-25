@@ -1,7 +1,7 @@
 // U1.8 ops-status Edge Function. Public (verify_jwt = false, no secret): it
 // returns one snapshot row of timestamps and counts. The read uses the function's
 // own service role key, which is never logged or returned. See handler.ts.
-import { createClient } from "npm:@supabase/supabase-js@2";
+import { createClient } from "npm:@supabase/supabase-js@2.120.1";
 import { FAILED_BODY, handle, makeReader, type ReadSnapshot, type SnapshotClient } from "./handler.ts";
 
 function reader(): ReadSnapshot {
