@@ -11,7 +11,7 @@ const rows = (n: number, name: string) => Array.from({ length: n }, (_, i) => ({
 function render(left: Record<string, number>): string {
   const catalog = readFixture("catalog.json");
   for (const v of catalog.vendors) v.out_of_scope = rows(left[v.name] ?? 0, v.name);
-  return renderCoverageHtml(parseCoverage(readFixture("index.json"), catalog, false), []);
+  return renderCoverageHtml(parseCoverage(readFixture("index.json"), catalog, false, readFixture("accuracy.json")), []);
 }
 const groups = (html: string) => [...html.matchAll(/<details([^>]*)><summary>([\s\S]*?)<\/summary>([\s\S]*?)<\/details>/g)];
 const HEADING = "Products left out on purpose</h2>";
