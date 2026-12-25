@@ -1,6 +1,7 @@
 import { HashRouter, Link, Route, Routes } from "react-router";
 import { CheckPage } from "./check-page.tsx";
 import { DataProvider } from "./data.tsx";
+import { RouteFocus } from "./page-focus.tsx";
 import { CvePage } from "./pages/Cve.tsx";
 import { Home } from "./pages/Home.tsx";
 
@@ -23,6 +24,7 @@ export function App() {
             <Route path="*" element={<NotFound />} />
           </Routes>
         </main>
+        <RouteFocus />
       </HashRouter>
     </DataProvider>
   );
