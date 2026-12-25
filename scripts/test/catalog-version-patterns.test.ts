@@ -67,6 +67,10 @@ const UNIFI_OS_SERVER_HINT =
 const FORTI = String.raw`^[vV]?\d{1,2}\.\d{1,2}\.\d{1,2}$`;
 const PLUS = String.raw`^\d{2}\.\d{2}(\.\d{1,2})?(-RELEASE)?$`;
 const CE = String.raw`^2\.\d{1,2}\.\d{1,2}(-RELEASE)?$`;
+// SonicOS: Gen5/Gen6 a.b.c.d-build with an optional n or o suffix, Gen7/Gen8 a.b.c-build, with or without the
+// "SonicOS " prefix the records use. The build is required. NSv builds ("6.5.4.4-44v-21-2340") and placeholder
+// builds ("7.0.1-5xxx") are not accepted, so they stay unverified.
+const SONICOS = String.raw`^(?:SonicOS )?(?:[56]\.\d{1,2}\.\d{1,2}\.\d{1,3}-\d{1,4}[no]?|[78]\.\d{1,2}\.\d{1,2}-\d{4})$`;
 
 interface PatternCase {
   slug: string;
@@ -152,6 +156,30 @@ const PATTERNS: PatternCase[] = [
     reject: ["2.4.5-p1", "2.8.1-RELEASE-p1", "2.8", "2.3", "2.8.1.1", "v2.8.1", "25.11", "3.0.0"],
     hint: "2.x.y, for example 2.8.1 (2.8.1-RELEASE also accepted; write 2.3 as 2.3.0); a patch level such as 2.4.5-p1 shows as unverified",
     mentions: ["2.x.y"],
+  },
+  // SonicOS: pilot-cves.json holds only prose bounds ("7.3.3-7015 and older versions"), so no real string.
+  {
+    slug: "sonicos",
+    pattern: SONICOS,
+    real: [],
+    record: ["7.1.1-7058", "SonicOS 7.1.1-7040", "7.3.3-7015", "8.0.0-8035", "8.2.2-8015", "6.5.4.15-117n", "6.5.5.2-28n", "6.5.4.15-117", "5.9.2.14-12o"],
+    reject: [
+      "7.0.1",
+      "7.3.3",
+      "6.5.4.15",
+      "7.1",
+      "7.0.1-5xxx",
+      "7.0.1-5***",
+      "7.0.1-5169a",
+      "6.5.4.4-44v",
+      "6.5.4.4-44v-21-2340",
+      "SonicOSv 6.5.4.4-44v-21-794",
+      "7.0.0.0-1",
+      "10.2.1.15-81sv",
+      "12.4.3-03526",
+    ],
+    thin: true,
+    hint: "Version with its build, for example 7.1.1-7058 or 6.5.4.15-117n",
   },
 ];
 
@@ -669,7 +697,6 @@ const HINTS: Record<string, string> = {
 };
 for (const c of PATTERNS) if (c.hint) HINTS[c.slug] = c.hint;
 // Held in U2.4e (no pattern, no hint), one reason each:
-// - sonicos: records write "SonicOS <build>" and Gen6 builds like 6.5.5.1-6n, which the matcher does not compare.
 // - cisco-application-policy-infrastructure-controller-apic: a pattern would turn a labelled row (CVE-2024-20478) into
 //   not_listed, a D-63 failure.
 // - cisco-ios-xr-software: XR two-digit maintenance releases (6.6.25 is a maintenance of 6.6.2) order wrongly against
@@ -756,7 +783,6 @@ const HELD_NO_PATTERN = [
   "cisco-campus-gateway-software",
   "cisco-ise-passive-identity-connector",
   "cisco-application-policy-infrastructure-controller-apic",
-  "sonicos",
   "cisco-ios-xe-software",
   "cisco-catalyst-sd-wan-manager",
   "cisco-small-business-rv-series-router-firmware",
@@ -773,7 +799,6 @@ const EMPTY_HINTS = [
   "fortianalyzer",
   "cisco-secure-firewall-threat-defense-ftd-software",
   "cisco-secure-firewall-management-center-fmc",
-  "sonicos",
   "unifi-network-application",
 ];
 
@@ -799,13 +824,13 @@ for (const c of PATTERNS.filter((c) => c.hint))
       assert.ok(knownTokens.has(t), `${c.slug} hint token ${JSON.stringify(t)} is not an accepted, rejected or mentioned example`);
   });
 
-// P6 also holds the empty-on-purpose hints (7: Meraki MR left the list when it was held in U2.4e; the UniFi gateway products and Meraki MX got a hint); null or absent, as the lint rejects an empty string.
-test("P6: the 44 U2.4e products, QuMagie, QTS, FortiPortal, SMA 100, FortiWeb, FortiADC, SonicWall Email Security, Meraki MX, the 17 Ubiquiti ones and the 12 earlier ones carry a pattern; the 27 held products carry none; 7 hints stay empty", () => {
-  assert.equal(PATTERNS.length, 81);
-  assert.equal(new Set(PATTERNS.map((c) => c.slug)).size, 81);
-  assert.equal(HELD_NO_PATTERN.length, 27);
+// P6 also holds the empty-on-purpose hints (6: Meraki MR left the list when it was held in U2.4e; the UniFi gateway products, Meraki MX and SonicOS got a hint); null or absent, as the lint rejects an empty string.
+test("P6: the 44 U2.4e products, QuMagie, QTS, FortiPortal, SMA 100, FortiWeb, FortiADC, SonicWall Email Security, Meraki MX, SonicOS, the 17 Ubiquiti ones and the 12 earlier ones carry a pattern; the 26 held products carry none; 6 hints stay empty", () => {
+  assert.equal(PATTERNS.length, 82);
+  assert.equal(new Set(PATTERNS.map((c) => c.slug)).size, 82);
+  assert.equal(HELD_NO_PATTERN.length, 26);
   for (const c of PATTERNS) assert.equal(typeof get(c.slug).version_pattern, "string", `${c.slug} has no pattern`);
-  assert.equal(new Set(EMPTY_HINTS).size, 7);
+  assert.equal(new Set(EMPTY_HINTS).size, 6);
   for (const slug of EMPTY_HINTS) assert.ok(get(slug).version_hint == null, `${slug} hint should be empty`);
 });
 
@@ -1469,13 +1494,14 @@ test("N6 evaluate: CVE-2021-20021 sonicwall-email-security 10.0.8.1000 stays aff
 // SonicOS override rows (panel 2026-12-22): these records list one exact build of 7.1.2 or 8.0.0, so without the row the
 // other builds of that release, and later 7.1.1 builds, read not_listed below a build the record calls affected. The
 // CVE-2024-12803 family also leaves out the "7.1.1-7058 and older" bound its sibling CVE-2024-53705 states.
-// SonicOS has no version_pattern yet, so every version is unverified today; ANY stands in for one here.
 const sonicos = (...versions: string[]): CnaAffected[] => [
   { vendor: "SonicWall", product: "SonicOS", defaultStatus: "unknown", versions: versions.map((version) => ({ status: "affected", version })) },
 ];
 const sonicosVerdict = (id: string, entries: CnaAffected[], version: string, override = swOverridden(id, "sonicos")) => {
+  const vp = get("sonicos").version_pattern;
+  assert.equal(typeof vp, "string", "version_pattern not set");
   const normalized = entries.map((a) => normalizeEntry(a, { filedByVendor: true, override }));
-  return evaluate(normalized, { version, versionPattern: ANY }).status;
+  return evaluate(normalized, { version, versionPattern: vp as string }).status;
 };
 const SOS_12803 = sonicos("6.5.4.15-117n and older versions", "7.0.1-5161 and older version", "7.1.2-7019", "8.0.0-8035");
 const SOS_53704 = sonicos("7.1.1-7058 and older versions", "7.1.2-7019", "8.0.0-8035");
@@ -1507,6 +1533,17 @@ for (const [id, entries, gaps, affected] of SOS_OVERRIDDEN)
     }
     for (const version of affected) assert.equal(sonicosVerdict(id, entries, version), "affected", version);
   });
+// No row: each bound is the last affected build of its generation, so a later build is clear.
+test("N6 evaluate: CVE-2024-40766 sonicos has no override row; each bound is affected and the next fixed build is not_listed", () => {
+  const id = "CVE-2024-40766";
+  const entries = sonicos("5.9.2.14-12o and older versions", "6.5.4.14-109n and older versions", "7.0.1-5035 and older versions");
+  assert.equal(swOverridden(id, "sonicos"), false, "no override row");
+  for (const version of ["5.9.2.14-12o", "6.5.4.14-109n", "7.0.1-5035"]) assert.equal(sonicosVerdict(id, entries, version), "affected", version);
+  for (const version of ["5.9.2.14-13o", "6.5.4.15-116n", "7.0.1-5036"]) assert.equal(sonicosVerdict(id, entries, version), "not_listed", version);
+});
+test("N6 evaluate: a sonicos version without its build is unverified", () => {
+  for (const version of ["7.1.1", "6.5.4.15"]) assert.equal(sonicosVerdict("CVE-2024-53704", SOS_53704, version, false), "unverified", version);
+});
 
 test("N4b: the catalog lint accepts version_pattern as a product key", () => {
   const files = VENDORS.map((v) => {

@@ -117,15 +117,15 @@ const PINS: Array<[string, string, string, number[]]> = [
 // The other 13 of the sample watchlist's 20 rows are not pinned to the pilot counts, for two reasons.
 // Some have no catalog `version_pattern` (or the pattern fails on the version), so the CLI
 // makes the device `unverified` as a whole, counted once, where the matcher-only pilot counts run per
-// CVE under an any-version pattern. The others (FortiManager, SMA1000, FTD x2, Meraki MX, airMAX M, HBS) are checked,
+// CVE under an any-version pattern. The others (FortiManager, SonicOS x3, SMA1000, FTD x2, Meraki MX, airMAX M, HBS) are checked,
 // and the pilot test has no pin for them under the real catalog. Pinned here: the device status and code.
 const OTHER_ROWS: Array<[string, string, string, string, string | null]> = [
   // vendor, product, version, status, code
   ["Fortinet", "FortiOS", "7.6", "unverified", "version_pattern_failed"],
   ["Fortinet", "FortiManager", "7.4.11", "checked", null],
-  ["SonicWall", "SonicOS", "7.1.3-7015", "unverified", "version_pattern_missing"],
-  ["SonicWall", "SonicOS", "7.3.4-7020", "unverified", "version_pattern_missing"],
-  ["SonicWall", "SonicOS", "6.5.4.15-117n", "unverified", "version_pattern_missing"],
+  ["SonicWall", "SonicOS", "7.1.3-7015", "checked", null],
+  ["SonicWall", "SonicOS", "7.3.4-7020", "checked", null],
+  ["SonicWall", "SonicOS", "6.5.4.15-117n", "checked", null],
   ["SonicWall", "SMA1000", "12.5.0-03100", "checked", null],
   ["Cisco", "Cisco Secure Firewall Threat Defense (FTD) Software", "7.2.5", "checked", null],
   ["Cisco", "Cisco Secure Firewall Threat Defense (FTD) Software", "7.7.11", "checked", null],
