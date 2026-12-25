@@ -1,5 +1,5 @@
 import { PILOT_TEXT } from "../pilot.ts";
-import type { CoverageData } from "./data.ts";
+import type { CoverageData, VendorAccuracy } from "./data.ts";
 
 // "2026-12-07T06:00:00Z" -> "2026-12-07 06:00 UTC". Fixed format, so the build gives the same text anywhere.
 const utc = (iso: string) => `${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC`;
@@ -11,6 +11,15 @@ const productLabel = (vendor: string, product: string) =>
 // "(D-13; K-CATALOG scope:...)". Readers need only the reason; any other bracket is kept.
 const PROVENANCE = /\s*\([^()]*(\bpanel\b|\bD-\d+\b|\bK-[A-Z]+\b)[^()]*\)\s*$/;
 const readerReason = (reason: string) => reason.replace(PROVENANCE, "") || reason;
+
+const VENDOR_HEADS = ["Vendor", "Products in the catalog", "Missed (95% interval)", "Unverified", "CVEs left out"] as const;
+const percent = (fraction: number) => `${Math.round(fraction * 1000) / 10}%`;
+/** The three accuracy cells. A vendor under D-45's minimum shows no miss count. */
+function accuracyCells(a: VendorAccuracy | null): [missed: string, unverified: string, leftOut: string] {
+  if (!a) return ["Unvalidated", "No labels", "No labels"];
+  const missed = a.missed ? `${a.missed.count} of ${a.affectedLabels} (${a.missed.interval.map(percent).join(" to ")})` : "Unvalidated";
+  return [missed, `${a.unverified} of ${a.affectedLabels}`, String(a.skips)];
+}
 
 export function CoveragePage({ data }: { data: CoverageData }) {
   return (
@@ -41,28 +50,44 @@ export function CoveragePage({ data }: { data: CoverageData }) {
         </p>
 
         <h2>Vendors</h2>
-        <table className="coverage-table">
-          <thead>
-            <tr>
-              <th scope="col">Vendor</th>
-              <th scope="col">Products in the catalog</th>
-              <th scope="col">Accuracy</th>
+        {/* On a narrow screen each row is a card (.card-table), as in the site's other tables. */}
+        {/* biome-ignore-start lint/a11y/noRedundantRoles: the cards change the CSS display, which drops native table roles in some browsers */}
+        <table className="card-table coverage-table" role="table">
+          <thead role="rowgroup">
+            <tr role="row">
+              {VENDOR_HEADS.map((h) => (
+                <th key={h} role="columnheader" scope="col">
+                  {h}
+                </th>
+              ))}
             </tr>
           </thead>
-          <tbody>
+          <tbody role="rowgroup">
             {data.vendors.map((v) => (
-              <tr key={v.name}>
-                <th scope="row">{v.name}</th>
-                <td>{v.products}</td>
-                <td>Unvalidated</td>
+              <tr key={v.name} role="row">
+                <th role="rowheader" scope="row">
+                  {v.name}
+                </th>
+                {[String(v.products), ...accuracyCells(v.accuracy)].map((cell, i) => (
+                  <td key={VENDOR_HEADS[i + 1]} role="cell" data-label={VENDOR_HEADS[i + 1]}>
+                    {cell}
+                  </td>
+                ))}
               </tr>
             ))}
           </tbody>
         </table>
+        {/* biome-ignore-end lint/a11y/noRedundantRoles: the cards change the CSS display, which drops native table roles in some browsers */}
         <p>
-          Accuracy is the share of advisory-confirmed affected versions that this tool missed, checked per vendor
-          against a hand-labelled set of records. A vendor stays unvalidated until at least 20 of its labels are
-          affected versions. No miss rate is claimed for any vendor until the labelled-set results are published.
+          Accuracy is checked against a hand-labelled set of versions that the vendors' own advisories call affected.
+          Missed counts those this tool showed as not affected or not listed. Unverified counts those it could not
+          check. An unverified answer is not counted as a miss, so read the two columns together. The set is small, so
+          the 95% interval shows how high the real miss rate could be.
+        </p>
+        <p>
+          CVEs left out are those that could not be labelled, mostly because no vendor advisory gives a usable version
+          range: {`${data.skipsTotal} CVEs in all`}. A vendor with fewer than 20 affected versions in the set is shown as
+          unvalidated. These figures last changed on {data.accuracyChangedOn}.
         </p>
 
         {data.vendors.some((v) => v.outOfScope.length > 0) && (

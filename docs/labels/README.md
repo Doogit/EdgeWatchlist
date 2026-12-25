@@ -77,7 +77,7 @@ Removed 2026-12-08: the 2 WatchGuard Endpoint Security labels (CVE-2026-138722 a
 
 ## The figures file
 
-`accuracy.json` is generated from this set by `labelled-set.ts --accuracy`; do not edit it by hand. It is an internal file, not part of the published data contract (D-47). Rates are fractions from 0 to 1. Only vendors that have labels are listed.
+`accuracy.json` is generated from this set by `labelled-set.ts --accuracy`; do not edit it by hand. It is an internal file, not part of the published data contract (D-47); the coverage page shows its miss, unverified and skip counts, read when the site is built. Rates are fractions from 0 to 1. Only vendors that have labels are listed.
 
 - `fn_rate`, `fn_interval`: the D-45 miss rate and its 95% interval. An `affected` label that came out `unverified` is not a miss, so read the rate with `affected_unverified` and `skips`.
 - `verdict_coverage`: labelled versions that got a definite verdict, right or wrong. It describes this sample, not what users run.
