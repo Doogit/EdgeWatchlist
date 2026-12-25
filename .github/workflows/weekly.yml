@@ -31,8 +31,12 @@ jobs:
           chmod +x "$dir/$file"
           # osv-scanner cannot read deno.lock, so its npm packages (the Edge Functions') are passed in the scanner's
           # own osv-scanner.json format. A peer suffix on a deno.lock key (name@1.2.3_peer@4.5.6) is dropped.
-          jq -e '{results: [{packages: [.npm | keys[] | capture("^(?<name>@?[^@]+)@(?<version>[^_]+)")
-            | {package: {name, version, ecosystem: "npm"}}]}]} | select(.results[0].packages | length > 0)' \
+          # A key that does not parse, or no key at all, fails the step.
+          jq -e '(.npm | keys) as $keys
+            | [$keys[] | capture("^(?<name>@?[^@:]+)@(?<version>[0-9][^_]*)")
+              | {package: {name, version, ecosystem: "npm"}}] as $packages
+            | if ($keys | length) > 0 and ($packages | length) == ($keys | length)
+              then {results: [{packages: $packages}]} else error("deno.lock: unreadable npm keys") end' \
             deno.lock > "$dir/osv-scanner.json"
           "$dir/$file" scan source --lockfile package-lock.json --lockfile "osv-scanner:$dir/osv-scanner.json"
 
