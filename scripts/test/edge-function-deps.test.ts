@@ -26,6 +26,8 @@ test("supabase/functions imports nothing by URL and has no import map or package
   const byUrl = files.filter((f) => /(?:from|import)\s*\(?\s*["'`]https?:/.test(read(join(dir, f))));
   assert.deepEqual(byUrl, []);
   assert.deepEqual(all.filter((f) => /(^|[\\/])(deno\.jsonc?|import_map\.json|package\.json)$/.test(f)), []);
+  const config = JSON.parse(read("deno.json")) as Record<string, unknown>;
+  assert.deepEqual(["imports", "scopes", "importMap"].filter((k) => k in config), []);
 });
 
 test("the root deno.lock is tracked by git and holds each imported version with its integrity", () => {

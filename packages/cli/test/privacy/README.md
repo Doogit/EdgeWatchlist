@@ -119,7 +119,7 @@ names deno. deno must be the command (after only a `DENORT_BIN=` prefix) or a fi
 (today only the built CLI, in the smoke steps) is covered by review of the pin, not by the check.
 Each allowlisted run, and each `packages/cli/deno.json` task, must also pass the deno flag
 rules: only `deno test` or `deno check`; only `--config`, `--no-config`, `--allow-read`,
-`--allow-write`, `--allow-env`, `--cached-only`, `--no-remote`, `--no-npm`,
+`--allow-write`, `--allow-env`, `--cached-only`, `--no-remote`, `--frozen`, `--no-npm`,
 `--ignore=**/*.net.test.ts`, and `--allow-net=127.0.0.1` on `*.net.test.ts` targets only; a CLI
 `deno test` needs `--cached-only` and a CLI `deno check` needs `--no-remote --no-npm`. A `permissions`
 key in `packages/cli/deno.json` fails too. Adding or changing a command means editing the allowlist
