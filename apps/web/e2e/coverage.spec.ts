@@ -38,3 +38,16 @@ test.describe("without JavaScript", () => {
     await expect(group.locator("li").first()).toBeVisible();
   });
 });
+
+test("U7.1 the accuracy table is a table at 641 px and cards with each figure under its name at 320 px, never scrolling sideways", async ({ page }) => {
+  await page.goto("/coverage.html");
+  const cisco = page.getByRole("row", { name: /^Cisco / });
+  for (const width of [641, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(cisco.getByRole("cell", { name: "0 of 22 (0% to 15.4%)" })).toBeVisible();
+    await expect(page.getByRole("columnheader")).toHaveCount(5);
+    const [scroll, client] = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
+    expect(scroll, `width ${width}`).toBeLessThanOrEqual(client);
+  }
+  expect(await cisco.getByRole("cell").nth(1).evaluate((td) => getComputedStyle(td, "::before").content)).toBe('"Missed (95% interval)"');
+});

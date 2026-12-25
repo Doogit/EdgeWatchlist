@@ -1,10 +1,12 @@
 // Build step: render the coverage page to dist/coverage.html. The page carries no script, so it
 // reads the same with JavaScript off, and it links the stylesheet Vite built for the app (the CSP
 // allows no inline style). U6.12: the data is the published index.json and catalog, fetched whole
-// and checked as the page's sync checks them; any failure throws, so the build fails.
+// and checked as the page's sync checks them; any failure throws, so the build fails. The accuracy figures are the
+// repository's own (docs/labels/accuracy.json), so they change with a deploy.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
+import accuracy from "../../../../docs/labels/accuracy.json" with { type: "json" };
 import { fetchIndexAndCatalog, type SyncDeps } from "../sync.ts";
 import { CoveragePage } from "./CoveragePage.tsx";
 import { type CoverageData, parseCoverage } from "./data.ts";
@@ -12,7 +14,7 @@ import { type CoverageData, parseCoverage } from "./data.ts";
 export async function loadPublishedCoverage(deps: SyncDeps): Promise<CoverageData> {
   const got = await fetchIndexAndCatalog(deps);
   if (!got.ok) throw new Error(`coverage data: ${got.reason}`);
-  return parseCoverage(got.index, got.catalog, false);
+  return parseCoverage(got.index, got.catalog, false, accuracy);
 }
 
 export function renderCoverageHtml(data: CoverageData, styleLinks: string[]): string {

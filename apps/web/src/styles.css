@@ -567,7 +567,7 @@ button:hover:not(:disabled) {
   overflow-wrap: anywhere;
 }
 
-/* U6.12: the coverage Vendors table fits a 320 px screen: tighter cells, and a long name may break. */
+/* The coverage Vendors table: a long name may break, and on a card the vendor's name is the card's heading. */
 .coverage-table {
   overflow-wrap: anywhere;
 }
@@ -584,9 +584,10 @@ button:hover:not(:disabled) {
   }
 }
 
-@media (max-width: 400px) {
-  .coverage-table th,
-  .coverage-table td {
-    padding: 0.5rem 0.375rem;
+@media (max-width: 640px) {
+  .coverage-table tbody th {
+    display: block;
+    border: 0;
+    padding: 0.25rem 0.75rem;
   }
 }

@@ -44,7 +44,7 @@ test("unknown fields are ignored", () => {
   const index = { ...readFixture("index.json"), new_field: 1 };
   const catalog = readFixture("catalog.json");
   catalog.vendors[0].new_field = "x";
-  assert.doesNotThrow(() => parseCoverage(index, catalog, false));
+  assert.doesNotThrow(() => parseCoverage(index, catalog, false, readFixture("accuracy.json")));
 });
 
 test("malformed input fails the build with a message naming the field", () => {
@@ -69,7 +69,7 @@ test("malformed input fails the build with a message naming the field", () => {
   for (const [name, mutate, message] of cases) {
     const d = good();
     mutate(d);
-    assert.throws(() => parseCoverage(d.index, d.catalog, false), message, name);
+    assert.throws(() => parseCoverage(d.index, d.catalog, false, readFixture("accuracy.json")), message, name);
   }
 });
 
@@ -85,9 +85,7 @@ test("the page states the window, vendors, accuracy, known gaps and freshness", 
   // vendors and product counts
   for (const v of data.vendors) assert.ok(html.includes(v.name), `names ${v.name}`);
   assert.ok(html.includes("Webex Meetings"), "lists out-of-scope products (D-13)");
-  // D-45 accuracy, pivot plan section 7: no miss rate until U7.1
-  assert.equal((html.match(/Unvalidated/g) ?? []).length, data.vendors.length);
-  assert.match(html, /No miss rate is claimed/);
+  // D-45 accuracy: coverage-accuracy.test.ts
   // D-49 known gaps
   assert.match(html, /Fortinet records that say &quot;all versions&quot;/);
   assert.match(html, /may still be affected/);
@@ -120,7 +118,7 @@ test("the page has no script and no inline style, so it reads the same with Java
 test("live data has no sample notice; plus_kev false drops the KEV clause", () => {
   const index = readFixture("index.json");
   index.coverage.plus_kev = false;
-  const html = renderCoverageHtml(parseCoverage(index, readFixture("catalog.json"), false), [cssLink]);
+  const html = renderCoverageHtml(parseCoverage(index, readFixture("catalog.json"), false, readFixture("accuracy.json")), [cssLink]);
   assert.doesNotMatch(html, /Sample data/);
   assert.doesNotMatch(html, /Known Exploited Vulnerabilities/);
 });
@@ -135,7 +133,7 @@ test("out-of-scope items name the vendor once and drop the catalog's provenance 
     { product: "Analog Telephone Adaptor", reason: "endpoint (D-13; K-CATALOG scope:endpoint-apps)" },
     { product: "Edge Thing", reason: "kept (because of x)" },
   ];
-  const html = renderCoverageHtml(parseCoverage(readFixture("index.json"), catalog, false), [cssLink]);
+  const html = renderCoverageHtml(parseCoverage(readFixture("index.json"), catalog, false, readFixture("accuracy.json")), [cssLink]);
   assert.ok(html.includes("<li>Cisco Webex Meetings: Collaboration software</li>"), "vendor not repeated, panel note dropped");
   assert.ok(html.includes("<li>Cisco Analog Telephone Adaptor: endpoint</li>"), "vendor added, decision ids dropped");
   assert.ok(html.includes("<li>Cisco Edge Thing: kept (because of x)</li>"), "other brackets kept");
@@ -145,7 +143,7 @@ test("out-of-scope items name the vendor once and drop the catalog's provenance 
 test("text from the data is escaped", () => {
   const catalog = readFixture("catalog.json");
   catalog.vendors[0].name = "<img src=x>";
-  const html = renderCoverageHtml(parseCoverage(readFixture("index.json"), catalog, false), [cssLink]);
+  const html = renderCoverageHtml(parseCoverage(readFixture("index.json"), catalog, false, readFixture("accuracy.json")), [cssLink]);
   assert.ok(!html.includes("<img src=x>"));
   assert.ok(html.includes("&lt;img src=x&gt;"));
 });

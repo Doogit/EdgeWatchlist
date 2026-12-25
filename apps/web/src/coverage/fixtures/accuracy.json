@@ -1,0 +1,13 @@
+{
+  "schema_version": "1.0",
+  "generated_on": "2026-12-07",
+  "skips_total": 13,
+  "vendors": [
+    { "vendor": "cisco", "affected_labels": 22, "misses": 0, "fn_interval": [0, 0.1544], "unvalidated": false, "skips": 12, "affected_unverified": 15 },
+    { "vendor": "fortinet", "affected_labels": 23, "misses": 1, "fn_interval": [0.0011, 0.2195], "unvalidated": false, "skips": 0, "affected_unverified": 0 },
+    { "vendor": "pfsense", "affected_labels": 4, "misses": 0, "fn_interval": [0, 0.6024], "unvalidated": true, "skips": 1, "affected_unverified": 1 },
+    { "vendor": "qnap", "affected_labels": 21, "misses": 0, "fn_interval": [0, 0.1611], "unvalidated": false, "skips": 0, "affected_unverified": 14 },
+    { "vendor": "sonicwall", "affected_labels": 20, "misses": 0, "fn_interval": [0, 0.1684], "unvalidated": false, "skips": 0, "affected_unverified": 11 },
+    { "vendor": "ubiquiti", "affected_labels": 20, "misses": 0, "fn_interval": [0, 0.1684], "unvalidated": false, "skips": 0, "affected_unverified": 6 }
+  ]
+}
