@@ -749,6 +749,14 @@ export const ACKS: (Ack | ClearingAck)[] = [
     reason: "alias backlog; follow-up: catalog aliases for in-scope strings (D-48)",
   },
   { rule: "invalid-records", ceiling: 8, since: "2026-12-16", until: "2026-12-30", reason: "issue backlog at U7.4; by hand or a KEV pull-in" },
+  {
+    rule: "clearing-moves",
+    baseline: "0742241dc5db1f563b7e5e5ba52b0abeba4858050974d882c50359b79e8df4d3",
+    moves_hash: "6dfc68a716ccc87ce53e92cf3d1dc5315f43199e9fc17afb2c6e1dcf5ef6c79b",
+    since: "2026-12-25",
+    until: "2027-01-05",
+    reason: "first version patterns for SonicOS (#381, 36 CVEs) and Meraki MX (#375, 17 CVEs)",
+  },
 ];
 
 const DAY_MS = 24 * 60 * 60 * 1000;
