@@ -120,6 +120,20 @@ storage_hidden() {
     fail "$1 (wanted a 403 or 404 refusal)"
   fi
 }
+# storage_bucket_kept NAME: a bucket delete did not happen. Storage counts the
+# bucket's objects as superuser before it tries the delete as this role, so a
+# bucket with files answers 409 ResourceNotEmpty whoever asks. That answer does
+# not show that RLS would refuse. The local run (empty bucket, 404) and
+# access.sql ("delete bucket") show that.
+storage_bucket_kept() {
+  if [ "$STATUS" = 400 ] || [ "$STATUS" = 409 ]; then
+    if jq -e '.statusCode == "409" and .code == "ResourceNotEmpty"' <<<"$BODY" >/dev/null 2>&1; then
+      pass "$1 ($STATUS, bucket not empty)"
+      return 0
+    fi
+  fi
+  storage_hidden "$1"
+}
 # public_get PATH: an anonymous GET with no key at all, as the CLI and page fetch.
 public_get() {
   local resp
@@ -371,7 +385,7 @@ run_anon() {
     api POST "/storage/v1/bucket/$BUCKET/empty"
     storage_hidden "anon empty bucket $BUCKET"
     api DELETE "/storage/v1/bucket/$BUCKET"
-    storage_hidden "anon delete bucket $BUCKET"
+    storage_bucket_kept "anon delete bucket $BUCKET"
 
     # Signup is off (K-AUTH, D-58). The address is reserved and never delivered.
     api POST /auth/v1/signup '{"email":"anon-check@example.invalid","password":"anon-check-not-a-password-1"}'
