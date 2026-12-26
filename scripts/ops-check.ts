@@ -734,21 +734,21 @@ export const ACKABLE: Record<string, (s: OpsStatus) => number | null | undefined
   "invalid-records": (s) => s.invalid_record_over_24h,
   "record-fetch-failures": (s) => s.record_fetch_failed_over_24h,
 };
-// unmapped_over_24h read from public.ops_status (generated 2026-12-19 18:05Z): 85.
+// unmapped_over_24h read from the open issues with Supabase execute_sql on 2026-12-26 at 05:45Z: 52.
 // The ceiling is that count, not rounded up (alert-masking panel): growth is a new failure.
-// invalid-records: read on 2026-12-16 at 05:00Z with Supabase execute_sql, the count of open issues of that kind first
-// seen over 24 hours ago (without the no-catalog-vendor not-pulled-in text), as ops.refresh_status() counts them: 8.
+// invalid-records: read the same way on 2026-12-26, the count of open issues of that kind first seen over 24 hours ago
+// (without the no-catalog-vendor not-pulled-in text), as ops.refresh_status() counts them: 1.
 // Ceilings are re-read at merge.
 // clearing-moves: a ClearingAck, no ceiling, read by clearing-run.ts; docs/ops/clearing-moves.md says how to write one.
 export const ACKS: (Ack | ClearingAck)[] = [
   {
     rule: "unmapped-products",
-    ceiling: 85,
-    since: "2026-12-19",
-    until: "2027-01-02",
-    reason: "alias backlog; follow-up: catalog aliases for in-scope strings (D-48)",
+    ceiling: 52,
+    since: "2026-12-26",
+    until: "2027-01-09",
+    reason: "19 strings held by the alias panel, and UniFi Mobile Routers (6 CVEs), not reviewed yet (D-48)",
   },
-  { rule: "invalid-records", ceiling: 8, since: "2026-12-16", until: "2026-12-30", reason: "issue backlog at U7.4; by hand or a KEV pull-in" },
+  { rule: "invalid-records", ceiling: 1, since: "2026-12-26", until: "2027-01-09", reason: "CVE-2026-5667: Mitsubishi air conditioners, 2480 entries, over the 1000 cap; no catalog vendor" },
   {
     rule: "clearing-moves",
     baseline: "0742241dc5db1f563b7e5e5ba52b0abeba4858050974d882c50359b79e8df4d3",
