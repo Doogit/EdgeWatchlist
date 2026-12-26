@@ -124,7 +124,7 @@ storage_hidden() {
 # bucket's objects as superuser before it tries the delete as this role, so a
 # bucket with files answers 409 ResourceNotEmpty whoever asks. That answer does
 # not show that RLS would refuse. The local run (empty bucket, 404) and
-# access.sql ("delete bucket") show that.
+# access.sql (RLS on, no policy on any storage table) show that.
 storage_bucket_kept() {
   if [ "$STATUS" = 400 ] || [ "$STATUS" = 409 ]; then
     if jq -e '.statusCode == "409" and .code == "ResourceNotEmpty"' <<<"$BODY" >/dev/null 2>&1; then
