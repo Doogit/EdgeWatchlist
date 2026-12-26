@@ -29,11 +29,16 @@ jobs:
           curl -fsSL -o "$dir/$file" "https://github.com/google/osv-scanner/releases/download/v2.7.1/$file"
           (cd "$dir" && echo "fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8  $file" | sha256sum -c -)
           chmod +x "$dir/$file"
-          args=(--lockfile package-lock.json)
-          if [ -f deno.lock ]; then
-            args+=(--lockfile deno.lock)
-          fi
-          "$dir/$file" scan source "${args[@]}"
+          # osv-scanner cannot read deno.lock, so its npm packages (the Edge Functions') are passed in the scanner's
+          # own osv-scanner.json format. A peer suffix on a deno.lock key (name@1.2.3_peer@4.5.6) is dropped.
+          # A key that does not parse, or no key at all, fails the step.
+          jq -e '(.npm | keys) as $keys
+            | [$keys[] | capture("^(?<name>@?[^@:]+)@(?<version>[0-9][^_]*)")
+              | {package: {name, version, ecosystem: "npm"}}] as $packages
+            | if ($keys | length) > 0 and ($packages | length) == ($keys | length)
+              then {results: [{packages: $packages}]} else error("deno.lock: unreadable npm keys") end' \
+            deno.lock > "$dir/osv-scanner.json"
+          "$dir/$file" scan source --lockfile package-lock.json --lockfile "osv-scanner:$dir/osv-scanner.json"
 
   # F-15: GitHub disables scheduled workflows in a public repo after 60 days with no repository
   # activity, which would stop the ops check (D-44) without a sign.

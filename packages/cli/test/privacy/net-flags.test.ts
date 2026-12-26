@@ -416,7 +416,7 @@ Deno.test("checkSources: deno.json tasks and permissions", () => {
 
 Deno.test("checkSources: ci.yml must keep the two CLI test steps and the namespace run", () => {
   for (const run of [CLI_RUN, NET_RUN, NAMESPACE_RUN]) {
-    const ci = ciWith().replace(pad(run, 10), pad("deno check supabase/functions/*/index.ts", 10));
+    const ci = ciWith().replace(pad(run, 10), pad("DENO_NO_PACKAGE_JSON=1 deno check --frozen supabase/functions/*/index.ts", 10));
     assert.match(checkSources(goodJson, ci).join("\n"), /ci\.yml: no job runs the allowlisted step/, run.slice(0, 40));
   }
 });
@@ -642,7 +642,7 @@ Deno.test("checkSources: workflow-level env and defaults fail in a file with a c
     const key = top.split(":")[0];
     const ci = ciWith().replace("name: CI\n", `name: CI\n${top}`);
     assert.match(checkSources(goodJson, ci).join("\n"), new RegExp(`ci\\.yml: workflow-level ${key} is not allowed`), top);
-    const other = `${top}jobs:\n  o:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ${CHECKOUT}\n        with:\n          persist-credentials: false\n      - run: deno check supabase/functions/*/index.ts\n        shell: bash\n`;
+    const other = `${top}jobs:\n  o:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ${CHECKOUT}\n        with:\n          persist-credentials: false\n      - run: DENO_NO_PACKAGE_JSON=1 deno check --frozen supabase/functions/*/index.ts\n        shell: bash\n`;
     assert.match(checkSources(goodJson, ciWith(), { ".github/workflows/o.yml": other }).join("\n"), new RegExp(`o\\.yml: workflow-level ${key} is not allowed`), top);
   }
   // A workflow with no checked job may keep its own env.

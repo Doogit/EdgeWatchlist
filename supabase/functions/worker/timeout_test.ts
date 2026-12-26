@@ -10,7 +10,7 @@
 // CONTRACT: supabase/functions/worker/storage.ts
 //   makeStorage(o: { ...; timeoutMs?: number }) bounds each put, list and remove request by timeoutMs
 //   (default CALL_TIMEOUT_MS); a hung request rejects, and the error never carries the key.
-import { createClient } from "npm:@supabase/supabase-js@2";
+import { createClient } from "npm:@supabase/supabase-js@2.120.1";
 import { LEASE_SECONDS } from "./loop.ts";
 import { makeStorage } from "./storage.ts";
 import { CALL_TIMEOUT_MS, rpcClientOptions, withTimeout } from "./timeout.ts";

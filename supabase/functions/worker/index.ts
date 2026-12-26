@@ -6,7 +6,7 @@
 // handler. The publish kinds (publish.ts, 0019) are registered since U3.7
 // released them (PUBLISH_RELEASED); a run handles them only while it holds the
 // publish lock (0022), and claims renormalize_cve ahead of them.
-import { createClient } from "npm:@supabase/supabase-js@2";
+import { createClient } from "npm:@supabase/supabase-js@2.120.1";
 import { CLI_VERSION } from "../../../packages/cli/src/version.ts";
 import { NORMALIZER_VERSION } from "../../../packages/matcher/src/version.ts";
 import { SECRET_ENV } from "../_shared/auth.ts";

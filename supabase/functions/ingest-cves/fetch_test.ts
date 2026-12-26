@@ -1,7 +1,7 @@
 // Tests for the capped body read: a record or deltaLog body is read in chunks
 // and the read stops once the text passes its cap, so an oversize body is never
 // held whole. No network: each test builds a Response over a counted stream.
-import { assert, assertEquals } from "jsr:@std/assert@1";
+import { assert, assertEquals } from "jsr:@std/assert@1.0.19";
 import { capFor, fetchCapped, readCapped } from "./fetch.ts";
 import { DELTALOG_URL, LIMITS, recordUrl } from "./parse.ts";
 

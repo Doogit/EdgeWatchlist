@@ -35,7 +35,7 @@ npm run typecheck
 npm test
 ```
 
-Edge Functions use Deno: `deno check supabase/functions/*/index.ts`.
+Edge Functions use Deno: `DENO_NO_PACKAGE_JSON=1 deno check --frozen supabase/functions/*/index.ts`. Their packages are pinned to exact versions, with hashes in the root `deno.lock`. To change one, pick a version that is at least 7 days old, edit every import of it, delete `deno.lock`, then run `DENO_NO_PACKAGE_JSON=1 deno check supabase/functions/*/index.ts supabase/functions/ingest-cves/fetch_test.ts` and commit the new file. Check its diff: indirect packages can move too, and the same 7 days apply to them.
 
 ## Pull requests
 
