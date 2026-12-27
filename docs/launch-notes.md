@@ -24,28 +24,25 @@ Sources: [README](../README.md) "How it works", D-22, D-34 and Q-02 in [DECISION
 
 ## What it covers
 
-CVE records for these vendors that were published on or after 1 January 2024, plus older ones in CISA's Known Exploited Vulnerabilities catalog. Older records are not checked. The [coverage page](https://edgewatchlist.com/coverage) shows the current window and how fresh the data is.
+CVE records for these vendors that were published on or after 1 January 2024, plus older ones in CISA's Known Exploited Vulnerabilities catalog. Older records are not checked. The [coverage page](https://edgewatchlist.com/coverage) shows the current window, how fresh the data is, and the per-vendor accuracy figures from the labelled set.
 
 Sources: `coverage` in the published `index.json`, [ARCHITECTURE](ARCHITECTURE.md) section 3.4.
 
 ## Products that only give `unverified` today
 
-The tool needs a version pattern for a product before it can compare versions. Without one, every version is `unverified`. On 22 December 2026, 93 of the 173 products in the catalog had no pattern. These are the common ones:
-
-**TO FILL:** run `npm run check-catalog -w scripts` on release day and update the count and the table.
+The tool needs a version pattern for a product before it can compare versions. Without one, every version is `unverified`. On 26 December 2026, 91 of the 173 products in the catalog had no pattern (82 had one, including all 6 SonicWall products and Cisco Meraki MX). These are the common ones without a pattern:
 
 | Vendor | Common products with no pattern |
 |---|---|
-| Cisco | IOS, IOS XE, IOS XR, Meraki MX, Meraki MR, FXOS, Wireless LAN Controller (AireOS), Catalyst SD-WAN Manager, Small Business RV routers |
+| Cisco | IOS, IOS XE, IOS XR, Meraki MR, FXOS, Wireless LAN Controller (AireOS), Catalyst SD-WAN Manager, Small Business RV routers |
 | Fortinet | FortiAP, FortiExtender, FortiNAC, FortiOS-6K7K |
 | QNAP | QuTS hero, QuTScloud, QES |
-| SonicWall | SonicOS |
 | Ubiquiti | UniFi Access Points, UniFi Switches, UniFi Gateways, UniFi Security Gateway, UniFi Network Application |
 | WatchGuard | Fireware OS |
 
-SonicOS and Fireware OS are the firewall systems of SonicWall and WatchGuard. Until they have patterns, the tool gives no real answer for those firewalls.
+Fireware OS is WatchGuard's firewall system. Until it has a pattern, the tool gives no real answer for WatchGuard Firebox firewalls.
 
-A product with a pattern can still give `unverified` when a CVE record is written in a form the tool cannot read.
+A product with a pattern can still give `unverified` when a CVE record is written in a form the tool cannot read, or when an override marks a record `unverified`.
 
 Sources: `npm run check-catalog -w scripts`, D-22 in [DECISIONS](DECISIONS.md).
 
@@ -65,14 +62,19 @@ We labelled 222 CVE and version pairs from 93 CVEs, each from the vendor's own a
 - The **miss rate** is the share of versions the advisory calls affected that the tool called `not_affected` or `not_listed`. An `unverified` answer is not counted as a miss, so the two must be read together.
 - The set is small and leans toward advisories with simple version ranges. It is not weighted by what people run.
 - 28 candidates were left out, most because their advisory gave no usable version range.
-
-**TO FILL:** one row per vendor from the generated figures file, with counts beside every percentage.
+- The figures below come from `docs/labels/accuracy.json` (generated 2026-12-23, normaliser version 12) and are published on the [coverage page](https://edgewatchlist.com/coverage). The labelled-set run does not apply catalog `unverified_overrides` rows, so an overridden CVE can count as definite here and appear as `unverified` in published data (for example CVE-2024-12805 on SonicOS 7.0.1-5165).
 
 | Vendor | `affected` labels | Missed (95% interval) | `affected` labels that came out `unverified` | All labels with a definite answer | Products with a version pattern | Left out |
 |---|---|---|---|---|---|---|
-| **TO FILL** | | | | | | |
+| Cisco | 22 | 0 of 22 (0% to 15.4%) | 15 of 22 (68.2%) | 11 of 35 (31.4%) | 18 of 48 (37.5%) | 12 |
+| Fortinet | 23 | 0 of 23 (0% to 14.8%) | 0 of 23 (0%) | 35 of 35 (100%) | 18 of 34 (52.9%) | 0 |
+| Netgate (pfSense) | 22 | 0 of 22 (0% to 15.4%) | 0 of 22 (0%) | 26 of 26 (100%) | 2 of 4 (50%) | 7 |
+| QNAP | 21 | 0 of 21 (0% to 16.1%) | 14 of 21 (66.7%) | 13 of 35 (37.1%) | 16 of 38 (42.1%) | 8 |
+| SonicWall | 20 | 0 of 20 (0% to 16.8%) | 0 of 20 (0%) | 29 of 30 (96.7%) | 6 of 6 (100%) | 1 |
+| Ubiquiti | 20 | 0 of 20 (0% to 16.8%) | 6 of 20 (30%) | 19 of 29 (65.5%) | 20 of 38 (52.6%) | 0 |
+| WatchGuard | 20 | 0 of 20 (0% to 16.8%) | 19 of 20 (95%) | 2 of 32 (6.3%) | 2 of 5 (40%) | 0 |
 
-Sources: [labelled set README](labels/README.md), [skips](labels/SKIPS.md), D-45 in [DECISIONS](DECISIONS.md).
+Sources: [labelled set README](labels/README.md), [accuracy figures](labels/accuracy.json), [skips](labels/SKIPS.md), D-45 in [DECISIONS](DECISIONS.md).
 
 ## What was not checked
 
