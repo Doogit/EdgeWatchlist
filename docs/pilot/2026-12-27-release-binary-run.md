@@ -1,0 +1,36 @@
+# Release binary run: `v0.1.0` (2026-12-27)
+
+The labelled set (set A, `packages/cli/test/inventory/set-a.test.ts`) run once with the released `v0.1.0` Windows binary (`edge-watchlist-x86_64-pc-windows-msvc.exe`, SHA-256 `38d79537484df7e52b90da8902f3eacc45309b930f4e38f08a9c964de121dd6a`, verified with `gh attestation verify`) against the live published files (D-49, 2026-12-22).
+
+## Run
+
+| Field | Value |
+|---|---|
+| Date (UTC) | `2026-12-27T23:54:27Z` |
+| CLI tag | `v0.1.0` |
+| CLI commit | `b019957e77a5c45b71ad8b2a0393c168cff746fd` |
+| Data `index.json` SHA-256 | `3168c800144bcd39d04e156bfdbe83d58119fdea0d6269fd049bfb8efd9513dc` (`seq` `739`, `generated_at` `2026-12-27T23:07:02.690Z`) |
+
+## Set A against the real published files
+
+The labelled set run once with this tag's binary against the live published files named by the index hash above, not the frozen records CI uses.
+
+| Vendor | Rows checked | `affected` labels | D-45 minimum (20) | Fails (label `affected`, CLI `not_listed` or `not_affected`) | False positives (reported) | Skipped |
+|---|---|---|---|---|---|---|
+| cisco | 35 | 22 | met | 0 | 0 | 0 |
+| fortinet | 35 | 23 | met | 0 | 0 | 0 |
+| pfsense | 26 | 22 | met | 0 | 2 | 0 |
+| qnap | 35 | 21 | met | 0 | 0 | 0 |
+| sonicwall | 30 | 20 | met | 0 | 0 | 0 |
+| ubiquiti | 29 | 20 | met | 0 | 0 | 0 |
+| watchguard | 32 | 20 | met | 0 | 0 | 0 |
+
+- **Totals:** 222 of 222 labels checked, 0 skipped, **0 fails**.
+- **Tally (`label -> CLI`):** `affected -> affected`: 98; `affected -> unverified`: 50; `not_affected -> not listed (not_listed, not_affected or missing)`: 36; `not_affected -> unverified`: 36; `not_affected -> affected`: 2.
+- **False positives (reported, not failed — same two as CI):** `CVE-2026-56128` (`pfsense-ce`) and `CVE-2026-67189` (`pfsense-plus`).
+
+## What these checks do not show
+
+- The catalog-generated inventory (set G) and the metamorphic relations (set M) have no verdict oracle. They show that nothing is dropped and that the expected `unverified` reasons appear; they do not show that a verdict is right.
+- The sample-watchlist count check is a regression check against the matcher's own earlier output, not verification.
+- Only set A rows may be called "checked".

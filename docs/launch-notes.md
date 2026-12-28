@@ -1,6 +1,6 @@
 # Launch notes
 
-**Draft.** Text marked **TO FILL** waits for the first release or for the final accuracy figures. Do not announce from this version.
+**Draft.** Ready for maintainer review and approval before publishing the launch announcement.
 
 Edge Watchlist tells you which published CVEs apply to the exact versions of the firewalls, VPN appliances, switches, access points and NAS devices you run. It is free, non-commercial and run by one maintainer.
 
@@ -81,7 +81,7 @@ Sources: [labelled set README](labels/README.md), [accuracy figures](labels/accu
 - **No external pilot.** Nobody outside the project tried the tool on their own inventory before launch.
 - **No real device.** No result was checked against a real device. The check on verdicts is the labelled set.
 - **Exports from other tools.** The conversion recipes for FortiManager, Meraki, SonicWall NSM, UniFi, Panorama, Auvik and N-central were built from product documentation and copies of API specs. They were not checked against live exports, so your export may use other headers.
-- **Release binary.** **TO FILL:** result of the labelled-set run with the released Windows binary against the live data.
+- **Release binary.** The `v0.1.0` Windows release binary (`b019957e`, SHA-256 verified and attested) ran all 222 labelled pairs against live published data (`index.json` `seq` `739`, 2026-12-27): 222 checked, 0 skipped, 0 misses (0 `affected` labels came out `not_listed` or `not_affected`), 2 reported pfSense false positives (the same two as CI). See [2026-12-27-release-binary-run.md](pilot/2026-12-27-release-binary-run.md).
 
 Sources: D-49 in [DECISIONS](DECISIONS.md), `packages/cli/test/fixtures/csv/exports/*/recipe.md`.
 
