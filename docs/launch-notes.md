@@ -59,6 +59,7 @@ Sources: D-49 and D-67 in [DECISIONS](DECISIONS.md), the [coverage page](https:/
 We labelled 222 CVE and version pairs from 93 CVEs, each from the vendor's own advisory with a link and a quote. The labels were made without running the matcher. The tool then ran on the same pairs.
 
 - The **miss rate** is the share of versions the advisory calls affected that the tool called `not_affected` or `not_listed`. An `unverified` answer is not counted as a miss, so the two must be read together.
+- A definite answer can be wrong. For 2 of the 26 pfSense labels, the tool said `affected` for a version the advisory calls fixed.
 - The set is small and leans toward advisories with simple version ranges. It is not weighted by what people run.
 - 28 candidates were left out, most because their advisory gave no usable version range.
 - The figures below come from `docs/labels/accuracy.json` (generated 2026-12-23, normaliser version 12) and are published on the [coverage page](https://edgewatchlist.com/coverage). The labelled-set run does not apply catalog `unverified_overrides` rows, so an overridden CVE can count as definite here and appear as `unverified` in published data (for example CVE-2024-12805 on SonicOS 7.0.1-5165).
@@ -79,8 +80,8 @@ Sources: [labelled set README](labels/README.md), [accuracy figures](labels/accu
 
 - **No external pilot.** Nobody outside the project tried the tool on their own inventory before launch.
 - **No real device.** No result was checked against a real device. The check on verdicts is the labelled set.
-- **Exports from other tools.** The conversion recipes for FortiManager, Meraki, SonicWall NSM, UniFi, Panorama, Auvik and N-central were built from product documentation and copies of API specs. They were not checked against live exports, so your export may use other headers.
-- **Release binary.** The `v0.1.0` Windows release binary (`b019957e`, SHA-256 verified and attested) ran all 222 labelled pairs against live published data (`index.json` `seq` `739`, 2026-12-27): 222 checked, 0 skipped, 0 misses (0 `affected` labels came out `not_listed` or `not_affected`), 2 reported pfSense false positives (the same two as CI). See [2026-12-27-release-binary-run.md](pilot/2026-12-27-release-binary-run.md).
+- **Exports from other tools.** The conversion recipes for FortiManager, Meraki, SonicWall NSM, UniFi, Panorama, Auvik and N-central were built from product documentation and copies of API specs, with some headers and sample values invented. They were not checked against live exports, so your export may use other headers. Panorama manages Palo Alto firewalls, which the catalog does not cover.
+- **Release binary.** Only the Windows binary was run on the labelled set. The `v0.1.0` binary (`b019957e`, SHA-256 verified and attested), run while the release was still a draft, ran all 222 labelled pairs against live published data (`index.json` `seq` `739`, 2026-12-27): 222 checked, 0 skipped, 0 misses (0 `affected` labels came out `not_listed` or `not_affected`), 2 reported pfSense false positives (the same two as CI). See [2026-12-27-release-binary-run.md](pilot/2026-12-27-release-binary-run.md).
 
 Sources: D-49 in [DECISIONS](DECISIONS.md), `packages/cli/test/fixtures/csv/exports/*/recipe.md`.
 

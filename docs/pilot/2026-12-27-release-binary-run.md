@@ -1,6 +1,6 @@
 # Release binary run: `v0.1.0` (2026-12-27)
 
-The labelled set (set A, `packages/cli/test/inventory/set-a.test.ts`) run once with the released `v0.1.0` Windows binary (`edge-watchlist-x86_64-pc-windows-msvc.exe`, SHA-256 `38d79537484df7e52b90da8902f3eacc45309b930f4e38f08a9c964de121dd6a`, verified with `gh attestation verify`) against the live published files (D-49, 2026-12-22).
+The labelled set (set A, `packages/cli/test/inventory/set-a.test.ts`) run once with the `v0.1.0` Windows binary that the release workflow built (`edge-watchlist-x86_64-pc-windows-msvc.exe`, SHA-256 `38d79537484df7e52b90da8902f3eacc45309b930f4e38f08a9c964de121dd6a`, verified with `gh attestation verify`) against the live published files (D-49, 2026-12-22). On the run date the GitHub release was still a draft.
 
 ## Run
 
@@ -27,6 +27,7 @@ The labelled set run once with this tag's binary against the live published file
 
 - **Totals:** 222 of 222 labels checked, 0 skipped, **0 fails**.
 - **Tally (`label -> CLI`):** `affected -> affected`: 98; `affected -> unverified`: 50; `not_affected -> not listed (not_listed, not_affected or missing)`: 36; `not_affected -> unverified`: 36; `not_affected -> affected`: 2.
+- **Difference from `docs/labels/accuracy.json`:** that file counts 54 `affected -> unverified`, not 50. Its script also marks a label `unverified` when the CVE record names a product of that vendor that the catalog does not map (4 `affected` Ubiquiti labels).
 - **False positives (reported, not failed — same two as CI):** `CVE-2026-56128` (`pfsense-ce`) and `CVE-2026-67189` (`pfsense-plus`).
 
 ## Synthetic inventory (sets G and M)
@@ -44,7 +45,7 @@ The four set G tests check that:
 
 - every catalog product and every end-of-life train has a row;
 - each row gives exactly one device, with no warnings;
-- each device is `version_pattern_missing`, `version_pattern_failed` or checked, as the catalog's pattern says;
+- each device gets the code `version_pattern_missing` or `version_pattern_failed`, or the CLI's device status `checked`, as the catalog's pattern says (here `checked` means only that the CLI could read the version);
 - each end-of-life train row reads as end of life on that train.
 
 Set M (`set-m.test.ts`, same CI run, passed) runs sets A and G again with changes that must not move a verdict, such as row order, renamed clients and devices, extra columns and repeated rows.
@@ -53,4 +54,4 @@ Set M (`set-m.test.ts`, same CI run, passed) runs sets A and G again with change
 
 - The catalog-generated inventory (set G) and the metamorphic relations (set M) have no verdict oracle. They show that nothing is dropped and that the expected `unverified` reasons appear; they do not show that a verdict is right.
 - The sample-watchlist count check is a regression check against the matcher's own earlier output, not verification.
-- Only set A rows may be called "checked".
+- Only set A verdicts were compared with a vendor's advisory.
