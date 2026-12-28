@@ -320,6 +320,25 @@ const THIN = new Set([
   "fortiap-u",
   "fortiswitch-ax-fixed",
   "fortiddos-f",
+  // 18 audited QNAP products (2026-12-28): no entries in pilot-cves.json.
+  "quts-hero",
+  "qutscloud",
+  "qes",
+  "qulog-center",
+  "media-streaming-add-on",
+  "qunetswitch",
+  "qufirewall",
+  "qnap-helpdesk",
+  "mars-multi-application-recovery-service",
+  "myqnapcloud",
+  "qfiling",
+  "malware-remover",
+  "music-station",
+  "myqnapcloud-link",
+  "ai-core",
+  "qvr-firmware",
+  "qvr-pro",
+  "qvp",
 ]);
 const X = (slug: string, pattern: string, hint: string, accept: string[], reject: string[], mentions: string[] = []): PatternCase => ({
   slug,
@@ -810,6 +829,178 @@ PATTERNS.push(
     ["6.3.5", "6.2.3", "6.1.5", "5.5.1", "6.4.3", "6.5.2", "6.6.4", "7.4.0", "7.2", "7.2.0.1", "07.2.0", "7.2.01", "7.2.100", "7.2.0 build 1234"],
     ["6.4", "6.5", "6.6", "7.0", "7.2"],
   ),
+  // 18 audited QNAP products (2026-12-28): every hosted CVE entry, description and solution audited against
+  // live v1/vendors/qnap + v1/texts. QuTS hero narrows to h5.2 from h5.2.0.2850 on (same build floor as QTS:
+  // h5.1-only fixes reach h5.1.8.2823; CVE-2024-38638 explicitly exempts h5.2.x; h5.3 stays unverified because
+  // 25+ h5.2-only records omit h5.3 and CVE-2025-52432 inverts h5.3.x to unaffected; h6.0 stays unverified while
+  // 10 of 11 h6.0 entries have unparsed "?" bounds; the 2 h5.3-only records CVE-2025-48725 and CVE-2025-59386
+  // carry unverified_overrides on quts-hero). The "QuTS hero h" prefix is required because CVE-2024-13086 and
+  // CVE-2025-33032 carry qualifier "QuTS hero".
+  X(
+    "quts-hero",
+    String.raw`^QuTS hero h5\.2\.(?:0\.(?:28[5-9]|29\d)\d|[1-9]\d?\.\d{4})(?: build \d{8})?$`,
+    'QuTS hero with "QuTS hero h", e.g. QuTS hero h5.2.6.3195 build 20250715 (build optional). Only h5.2 from h5.2.0.2850 on is accepted; h5.3, h6.0, h5.1, h5.0, h4.5 and early h5.2.0 stay unverified.',
+    [
+      "QuTS hero h5.2.6.3195 build 20250715",
+      "QuTS hero h5.2.0.2851 build 20240808",
+      "QuTS hero h5.2.0.2850",
+      "QuTS hero h5.2.9.3499 build 20260514",
+      "QuTS hero h5.2.3.3006",
+    ],
+    [
+      "QuTS hero h5.1.9.2954 build 20241120",
+      "QuTS hero h5.0.1.2277 build 20230112",
+      "QuTS hero h4.5.4.2626 build 20231225",
+      "QuTS hero h5.2.0.2802 build 20240620",
+      "QuTS hero h5.2.0.2849",
+      "QuTS hero h5.3.0.3192 build 20250716",
+      "QuTS hero h5.3.2.3354 build 20251225",
+      "QuTS hero h5.3.0",
+      "QuTS hero h6.0.0.3459 build 20260409",
+      "h5.2.6.3195 build 20250715",
+      "QTS 5.2.6.3195 build 20250715",
+      "QuTS hero 5.2.6.3195",
+      "QuTS hero h5.2.x",
+      "QuTS hero h5.2.6.3195 Build 20250715",
+    ],
+    ["h5.2", "h5.3", "h5.1", "h5.0", "h4.5", "h6.0", "h5.2.0", "h5.2.0.2850"],
+  ),
+  X(
+    "qutscloud",
+    String.raw`^QuTS cloud c5\.2\.\d{1,2}\.\d{4}(?: build \d{8})?$`,
+    'QuTScloud version with the "QuTS cloud c" prefix (two words), for example QuTS cloud c5.2.9.3468 build 20260413 (build optional). Only c5.2 is accepted; c5.1 and c5.0 stay unverified.',
+    ["QuTS cloud c5.2.9.3468 build 20260413", "QuTS cloud c5.2.3.3006", "QuTS cloud c5.2.0.2851"],
+    ["QuTScloud c5.2.9.3468 build 20260413", "c5.2.9.3468 build 20260413", "QuTS cloud c5.1.5.2651", "QuTS cloud c5.0.1.2374", "QuTS cloud c5.3.0.3500", "QuTS cloud 5.2.9.3468", "QuTS cloud c5.2.x"],
+    ["c5.2", "c5.1", "c5.0"],
+  ),
+  X(
+    "qes",
+    String.raw`^2\.2\.\d{1,2}$`,
+    "Three-part QES version on the 2.2 line, for example 2.2.0. Other lines stay unverified.",
+    ["2.2.0", "2.2.1", "2.2.10"],
+    ["2.1.0", "2.3.0", "3.0.0", "2.2", "2.2.0.1", "QES 2.2.0", "v2.2.0"],
+    ["2.2"],
+  ),
+  X(
+    "qulog-center",
+    String.raw`^1\.8\.\d{1,2}\.\d{1,4}$`,
+    "Four-part version on the 1.8 line from App Center, for example 1.8.2.927 (leave off any date in parentheses). Other lines stay unverified.",
+    ["1.8.2.927", "1.8.0.888", "1.8.2.923"],
+    ["1.7.0.831", "1.5.0.738", "1.9.0.1000", "2.0.0.1", "1.8.2", "1.8.x.x", "1.8.2.927 ( 2025/09/17 )", "v1.8.2.927"],
+    ["1.8"],
+  ),
+  X(
+    "media-streaming-add-on",
+    String.raw`^500\.1\.\d{1,2}(?:\.\d{1,3})?$`,
+    "Version on the 500.1 line from App Center, for example 500.1.1.6 or 500.1.1 (leave off any date in parentheses). Other lines stay unverified.",
+    ["500.1.1.6", "500.1.1.5", "500.1.1"],
+    ["500.0.1.0", "500.2.0.1", "500.1", "500.1.x", "500.1.1.6 ( 2024/08/02 )", "v500.1.1.6"],
+    ["500.1"],
+  ),
+  X(
+    "qunetswitch",
+    String.raw`^2\.0\.\d{1,2}\.\d{1,4}$`,
+    "Four-part firmware version on the 2.0 line, for example 2.0.5.0906. Other lines stay unverified.",
+    ["2.0.5.0906", "2.0.4.0415", "2.0.0.1"],
+    ["1.9.0.0100", "2.1.0.0100", "2.0.5", "2.0.x", "v2.0.5.0906"],
+    ["2.0"],
+  ),
+  X(
+    "qufirewall",
+    String.raw`^2\.4\.\d{1,2}$`,
+    "Three-part version on the 2.4 line from App Center, for example 2.4.1 (leave off any date in parentheses). Other lines stay unverified.",
+    ["2.4.1", "2.4.0", "2.4.10"],
+    ["2.3.3", "2.5.0", "2.4", "2.4.1.0", "2.4.x", "2.4.1 ( 2024/02/01 )", "v2.4.1"],
+    ["2.4"],
+  ),
+  X(
+    "qnap-helpdesk",
+    String.raw`^3\.3\.\d{1,2}$`,
+    "Three-part version on the 3.3 line from App Center, for example 3.3.3. Other lines stay unverified.",
+    ["3.3.3", "3.3.1", "3.3.0"],
+    ["3.0.3", "3.2.0", "3.4.0", "3.3", "3.3.3.1", "3.3.x", "v3.3.3"],
+    ["3.3"],
+  ),
+  X(
+    "mars-multi-application-recovery-service",
+    String.raw`^1\.2\.\d{1,2}\.\d{1,4}$`,
+    "Four-part version on the 1.2 line from App Center, for example 1.2.1.1686. Other lines stay unverified.",
+    ["1.2.1.1686", "1.2.0.1000"],
+    ["1.1.0.1000", "1.3.0.1000", "1.2.1", "1.2.x", "v1.2.1.1686"],
+    ["1.2"],
+  ),
+  X(
+    "myqnapcloud",
+    String.raw`^1\.0\.\d{1,3}$`,
+    "Three-part version on the 1.0 line from App Center, for example 1.0.52 (leave off any date in parentheses). Other lines stay unverified.",
+    ["1.0.52", "1.0.0", "1.0.100"],
+    ["1.1.0", "2.0.0", "1.0", "1.0.52.1", "1.0.x", "1.0.52 ( 2023/11/24 )", "v1.0.52"],
+    ["1.0"],
+  ),
+  X(
+    "qfiling",
+    String.raw`^3\.13\.\d{1,2}$`,
+    "Three-part version on the 3.13 line from App Center, for example 3.13.1. Other lines stay unverified.",
+    ["3.13.1", "3.13.0", "3.13.10"],
+    ["3.12.0", "3.14.0", "3.13", "3.13.1.0", "3.13.x", "v3.13.1"],
+    ["3.13"],
+  ),
+  X(
+    "malware-remover",
+    String.raw`^6\.6\.\d{1,2}\.\d{8}$`,
+    "Four-part version on the 6.6 line from App Center, for example 6.6.8.20251023. Other lines stay unverified.",
+    ["6.6.8.20251023", "6.6.0.20250101"],
+    ["6.5.0.20240101", "6.7.0.20260101", "6.6.8", "6.6.8.1234", "6.6.x", "v6.6.8.20251023"],
+    ["6.6"],
+  ),
+  X(
+    "music-station",
+    String.raw`^5\.4\.\d{1,2}$`,
+    "Three-part version on the 5.4 line from App Center, for example 5.4.0. Other lines stay unverified.",
+    ["5.4.0", "5.4.1", "5.4.10"],
+    ["5.3.0", "5.5.0", "5.4", "5.4.0.1", "5.4.x", "v5.4.0"],
+    ["5.4"],
+  ),
+  X(
+    "myqnapcloud-link",
+    String.raw`^2\.4\.\d{1,3}$`,
+    "Three-part version on the 2.4 line from App Center, for example 2.4.51. Other lines stay unverified.",
+    ["2.4.51", "2.4.0", "2.4.100"],
+    ["2.3.0", "2.5.0", "2.4", "2.4.51.1", "2.4.x", "v2.4.51"],
+    ["2.4"],
+  ),
+  X(
+    "ai-core",
+    String.raw`^3\.4\.\d{1,2}$`,
+    "Three-part version on the 3.4 line from App Center, for example 3.4.1. Other lines stay unverified.",
+    ["3.4.1", "3.4.0", "3.4.10"],
+    ["3.3.0", "3.5.0", "3.4", "3.4.1.0", "3.4.x", "v3.4.1"],
+    ["3.4"],
+  ),
+  X(
+    "qvr-firmware",
+    String.raw`^5\.1\.\d{1,2}(?: build \d{8})?$`,
+    "Three-part firmware version on the 5.1 line, for example 5.1.6 build 20250621 (build optional). Other lines stay unverified.",
+    ["5.1.6 build 20250621", "5.1.0", "5.1.6"],
+    ["5.0.0", "4.0.0", "5.2.0", "5.1", "5.1.6.1", "5.1.6 Build 20250621", "5.1.x", "v5.1.6"],
+    ["5.1"],
+  ),
+  X(
+    "qvr-pro",
+    String.raw`^2\.7\.\d{1,2}\.\d{1,3}$`,
+    "Four-part version on the 2.7 line from App Center, for example 2.7.4.14. Other lines stay unverified.",
+    ["2.7.4.14", "2.7.0.1", "2.7.4.100"],
+    ["2.6.0.1", "2.8.0.1", "2.7.4", "2.7.x", "v2.7.4.14"],
+    ["2.7"],
+  ),
+  X(
+    "qvp",
+    String.raw`^2\.7\.\d{1,2}(?:\.\d{1,4})?$`,
+    "QVP version on the 2.7 line, for example 2.7.4 or 2.7.5.1691. Other lines stay unverified.",
+    ["2.7.4", "2.7.5.1691", "2.7.0", "2.7.10"],
+    ["2.6.0", "2.8.0", "2.7", "2.7.4.1.2", "2.7.x", "QVP 2.7.4", "v2.7.4"],
+    ["2.7"],
+  ),
 );
 
 const PATTERN_SLUGS = new Set(PATTERNS.map((c) => c.slug));
@@ -992,6 +1183,16 @@ for (const c of PATTERNS) if (c.hint) HINTS[c.slug] = c.hint;
 //   (e.g. 6.4.2, 6.4.6, 6.4.8, 6.4.10, 6.4.12; 7.0.5, 7.0.10) under defaultStatus unaffected while CVE-2023-25610's text
 //   calls 6.4.0-6.4.10 and 6.2.0-6.2.10 and below affected and CVE-2023-27997's solutions name 7.0.12+ and 6.2.15+, so
 //   unlisted versions such as 6.4.9, 6.2.8 and 7.0.6 would read not_affected (pinned below).
+// Held after the 2026-12-28 QNAP audit:
+// - license-center: its six hosted records cover disjoint trains under defaultStatus unaffected (CVE-2024-48863,
+//   CVE-2024-50406, CVE-2025-22483 and CVE-2025-62851 list 1.9.x without 2.0.x; CVE-2025-52871 and CVE-2025-53597
+//   list 2.0.x without 1.9.x), so either train clears on the other train's records by silence alone.
+// - notification-center: its two hosted records cover disjoint trains under defaultStatus unaffected (CVE-2025-54167
+//   lists 1.9.x, 2.1.x and 3.0.x without 1.10.x; CVE-2025-58468 lists only 1.10.0 to < 1.10.0.3291 without 1.9, 2.1 or
+//   3.0), so any patterned train clears on the other record by silence alone.
+// - hyper-data-protector: its two hosted records cover disjoint trains under defaultStatus unaffected (CVE-2025-59389
+//   lists only 2.2.x < 2.2.4.1; CVE-2025-59388 lists only 2.3.x < 2.3.1.455), so either train clears on the other record
+//   by silence alone.
 // Fireware OS is held too (see N2b).
 // NAMED in catalog-no-pattern.test.ts (U2.5, NP4) mirrors this list: releasing a hold edits both.
 const HELD_NO_PATTERN = [
@@ -1055,9 +1256,9 @@ for (const c of PATTERNS.filter((c) => c.hint))
   });
 
 // P6 also holds the empty-on-purpose hints (6: Meraki MR left the list when it was held in U2.4e; the UniFi gateway products, Meraki MX and SonicOS got a hint); null or absent, as the lint rejects an empty string.
-test("P6: the 44 U2.4e products, QuMagie, QTS, FortiPortal, SMA 100, FortiWeb, FortiADC, SonicWall Email Security, Meraki MX, SonicOS, the 17 Ubiquiti ones, the 12 earlier ones, the 11 audited Ubiquiti ones, and the 13 audited Fortinet ones carry a pattern; the 27 held products carry none; 6 hints stay empty", () => {
-  assert.equal(PATTERNS.length, 106);
-  assert.equal(new Set(PATTERNS.map((c) => c.slug)).size, 106);
+test("P6: the 44 U2.4e products, QuMagie, QTS, FortiPortal, SMA 100, FortiWeb, FortiADC, SonicWall Email Security, Meraki MX, SonicOS, the 17 Ubiquiti ones, the 12 earlier ones, the 11 audited Ubiquiti ones, the 13 audited Fortinet ones, and the 18 audited QNAP ones carry a pattern; the 27 held products carry none; 6 hints stay empty", () => {
+  assert.equal(PATTERNS.length, 124);
+  assert.equal(new Set(PATTERNS.map((c) => c.slug)).size, 124);
   assert.equal(HELD_NO_PATTERN.length, 27);
   for (const c of PATTERNS) assert.equal(typeof get(c.slug).version_pattern, "string", `${c.slug} has no pattern`);
   assert.equal(new Set(EMPTY_HINTS).size, 6);
@@ -1874,6 +2075,37 @@ for (const version of ["6.4.9", "6.2.8", "7.0.6"])
   test(`N5-why: CVE-2023-25610 fortios-6k7k ${version} is not_affected under the generic Fortinet pattern, so fortios-6k7k stays held`, () => {
     assert.equal(get("fortios-6k7k").version_pattern ?? null, null);
     assert.equal(fortiVerdict("fortios-6k7k", "CVE-2023-25610", FOS6K7K_25610, version, { pattern: FORTI }).status, "not_affected");
+  });
+
+// QNAP QuTS hero override pins (2026-12-28): CVE-2025-48725 and CVE-2025-59386 list only h5.3.x < h5.3.2.3354
+// under defaultStatus unaffected without stating h5.2 is unaffected, so quts-hero carries unverified_overrides for both.
+const qnapOverrides =
+  (JSON.parse(readFileSync(`${vendorsDir}/qnap.json`, "utf8")) as { unverified_overrides?: { cve_id: string; products: string[] }[] })
+    .unverified_overrides ?? [];
+test("N6: the quts-hero override rows are exactly CVE-2025-48725 and CVE-2025-59386 in qnap.json", () => {
+  const rows = qnapOverrides.filter((r) => r.products.includes("quts-hero"));
+  assert.deepEqual(rows.map((r) => r.cve_id).sort(), ["CVE-2025-48725", "CVE-2025-59386"]);
+  for (const r of rows) assert.deepEqual(r.products, ["quts-hero"]);
+});
+const HERO_H53_ONLY: CnaAffected[] = [
+  {
+    vendor: "QNAP Systems Inc.",
+    product: "QuTS hero",
+    defaultStatus: "unaffected",
+    versions: [{ status: "affected", version: "h5.3.x", lessThan: "h5.3.2.3354 build 20251225", versionType: "custom" }],
+  },
+];
+for (const id of ["CVE-2025-48725", "CVE-2025-59386"])
+  test(`N6 evaluate: ${id} quts-hero h5.2.6.3195 is unverified with the override row (not_affected without it)`, () => {
+    const vp = get("quts-hero").version_pattern;
+    assert.equal(typeof vp, "string", "version_pattern not set");
+    const ver = "QuTS hero h5.2.6.3195 build 20250715";
+    const without = HERO_H53_ONLY.map((a) => normalizeEntry(a, { filedByVendor: true, override: false }));
+    assert.equal(evaluate(without, { version: ver, versionPattern: vp as string }).status, "not_affected");
+    const hasOverride = qnapOverrides.some((r) => r.cve_id === id && r.products.includes("quts-hero"));
+    assert.equal(hasOverride, true);
+    const withOv = HERO_H53_ONLY.map((a) => normalizeEntry(a, { filedByVendor: true, override: hasOverride }));
+    assert.equal(evaluate(withOv, { version: ver, versionPattern: vp as string }).status, "unverified");
   });
 
 // SonicWall Email Security pins, built from the Email Security CNA data of real SonicWall-filed records (cvelistV5,
