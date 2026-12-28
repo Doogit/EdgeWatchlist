@@ -5,11 +5,41 @@ The database holds only public data that can be rebuilt from cvelistV5 (D-38). S
 ## When to run it
 
 - First load of the coverage window (K-BACKFILL): `--from 2024-01-01 --to <yesterday>`.
-- The database was lost, reset or restored from nothing: run the migrations, seed the catalog (`seed.yml`), let `ingest-cves` run once, then backfill the whole window.
+- The database was lost, reset or restored from nothing: follow "Full rebuild" below. The backfill is one step of it.
 - The scheduled ingest was stopped longer than the deltaLog covers (about 30 days, `docs/research/deltalog-schema.md`), or `ingest_runs` shows a gap the ingest did not catch up: backfill the missing days.
 - A record you expect is missing and you want it reloaded: backfill the day it was published.
 
 It is safe to run more than once: a record already stored with the same content is left alone (same rows, same ids, no new jobs).
+
+## Full rebuild
+
+Steps 1 and 4 to 10 ran in a local rebuild on 2026-12-28, with a baseline cut to the records that name a catalog vendor. Not exercised yet (D-44): the hosted parts (function deploys, Vault secrets, schedules), the catch-up in step 11 to its end, and the cutover.
+
+`seed.yml` and `backfill.yml` act on the project that the `supabase-prod` environment's secret and the `SUPABASE_URL` variable name, so for a new project change those first.
+
+To call a function, send a POST to `<project URL>/functions/v1/<name>` with the header `x-edge-secret` set to `EDGE_FUNCTION_SECRET`.
+
+The order matters:
+
+1. Apply the migrations. Every schedule they register starts disabled, `alias-reconcile` included.
+2. Set the function secret `EDGE_FUNCTION_SECRET`, and the Vault secrets `edge_function_secret` (the same value) and `edge_function_base_url` (the project URL). Turn off Auth sign-ups (D-58).
+3. Deploy the Edge Functions.
+4. Seed the catalog (`seed.yml`).
+5. Call `ingest-cves` once, so a cursor exists. An upstream 429 or 503 fails the call without setting one; call it again.
+6. Backfill the whole window.
+7. Call `ingest-kev` until the cursor in its answer ends in `|complete`. This also stores the pre-2024 records that KEV lists.
+8. Then call `ingest-epss` until its cursor ends in `|done`. That marks the day as done, so a record KEV pulls in afterwards has no score until the next day.
+9. Queue the publish, as `postgres`: `select ops.alias_reconcile()`, then `select ops.publish_bootstrap()`. The second queues the vendor, signals, catalog and texts files; the worker then queues the safe versions and the index.
+10. Call `worker` until `public.jobs` has no `pending` or `running` row. A reply with `"claimed":0` is not enough: the worker also gives it while the publish lock is held or a job waits for its retry. A `failed` job has used up its attempts and more calls do not clear it: read its `last_error`, fix the cause and queue it again.
+11. Call `ingest-cves` until it answers `"stopped":"caught_up"`. Until then the data is only as new as the baseline, even though `last_ingest_at` looks fresh.
+12. Enable the schedules, except `collect-old-files`, which deletes files: for that one follow section 5 of `docs/ops/publish-release.md`.
+
+### Before moving users to the rebuilt project
+
+- **Withdrawn CVEs (known gap, D-44 2026-12-28).** The backfill does not store a withdrawn record that the database never held, so a CVE that was published as `withdrawn` is missing after a rebuild. That breaks the rule that a withdrawn CVE is never deleted (D-47). Compare the rebuilt files with the last saved copy of the published files, and stop if a withdrawn CVE is missing. Keep that copy outside Supabase: the public bucket is lost with the project.
+- **Raise `seq`.** A new database starts `seq` at 1, and the CLI refuses an index whose `seq` is lower than its local copy's, "refused as a possible rollback". Take the last known production `seq` and run, as `postgres`, `select setval('public.publish_seq', <last seq> + 1000)`, then `select public.publish_queue('publish_index', '{}'::jsonb, 'index')`. Run the worker and check that the new index has a higher `seq` than the old one. Not exercised yet.
+- **Point `/data/*` at the new project.** `netlify.toml` names the old project in the `/data/*` rewrite. Change it, and the tests that pin the same address (search the repo for the old project's ref), in one PR. After the deploy, read `https://edgewatchlist.com/data/v1/index.json` and check that it is the new index, then run the CLI once against it.
+- **Going back has the same limit.** After users have synced from the new project, the old one's `seq` is too low for them. Raise it above the new one's in the same way before you point users back.
 
 ## Before you run it
 
