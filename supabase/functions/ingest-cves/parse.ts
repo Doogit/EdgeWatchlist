@@ -307,7 +307,7 @@ export interface DescopedRow {
 
 export type ParseOutcome =
   | { kind: "record"; row: RecordRow; issues: IssueRow[]; refsDropped: number }
-  | { kind: "out_of_scope"; issues: IssueRow[]; descoped: DescopedRow }
+  | { kind: "out_of_scope"; issues: IssueRow[]; descoped: DescopedRow; dateMissing?: true } // dateMissing: descoped.date_updated is the item's date
   | { kind: "invalid"; issues: IssueRow[] };
 
 // ---------------------------------------------------------------- helpers
@@ -1160,7 +1160,8 @@ async function parseChecked(
       return cls.kind === "near_miss" ? [issue("vendor_near_miss", item.cveId, a.vendor ?? "", a.product ?? "", cls.pattern)] : [];
     });
     issues.push(...stale);
-    return { kind: "out_of_scope", issues, descoped: { cve_id: item.cveId, date_updated: updatedAt ?? item.upstreamAt, raw_sha256: base.raw_sha256 } };
+    const descoped = { cve_id: item.cveId, date_updated: updatedAt ?? item.upstreamAt, raw_sha256: base.raw_sha256 };
+    return { kind: "out_of_scope", issues, descoped, ...(updatedAt === null && { dateMissing: true as const }) };
   }
 
   const issues: IssueRow[] = [...stale];
