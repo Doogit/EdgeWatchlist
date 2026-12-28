@@ -10,7 +10,7 @@ Include what you found, how to reproduce it and what it affects. One person main
 
 In scope:
 
-- Code in this repository: the matcher, the CLI, the Edge Functions, the database migrations and the GitHub Actions workflows.
+- Code in this repository: the matcher, the CLI, the web page, the Edge Functions, the database migrations and the GitHub Actions workflows.
 - Anything that could send a user's inventory off their machine, expose a secret, or let someone write to the database or the published files.
 
 Out of scope:
@@ -20,4 +20,4 @@ Out of scope:
 
 ## Supported versions
 
-The project is in development and has no releases yet. Only `main` is supported.
+Only `main` and the latest release on the [releases page](https://github.com/Doogit/EdgeWatchlist/releases) are supported.
