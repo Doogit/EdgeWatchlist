@@ -294,6 +294,18 @@ const THIN = new Set([
   "airmax-m",
   "ltu-ptmp",
   "solarpoint-solarswitch",
+  // 11 audited Ubiquiti products (2026-12-28): no entries in pilot-cves.json.
+  "uisp-application",
+  "edgemax-edgeswitch",
+  "unifi-building-bridge",
+  "unifi-building-bridge-xg",
+  "unifi-device-bridge",
+  "unifi-switches",
+  "airfiber-af60",
+  "airfiber-af60-xg",
+  "unifi-usg-firmware",
+  "airmax-ac",
+  "unifi-lte-backup",
 ]);
 const X = (slug: string, pattern: string, hint: string, accept: string[], reject: string[], mentions: string[] = []): PatternCase => ({
   slug,
@@ -550,11 +562,11 @@ PATTERNS.push(
     ["3.10.7", "3.24.22"], ["3.24", "v3.24.22"]),
   X("unifi-protect-floodlight", UNIFI, "The Floodlight firmware version (for example 1.13.6)", ["1.13.6"], ["1.13", "1.13.6.1"]),
   // Devices show XM.v6.3.24 or v6.3.24; the pattern rejects those spellings, so they stay unverified. airMAX AC
-  // firmware (8.x, CVE-2026-21639 lists it beside airMAX M) has no product yet: the pattern caps the major at 6 so an
+  // firmware (8.x, CVE-2026-21639 lists it beside airMAX M) is a separate product: the pattern caps the major at 6 so an
   // AC version typed here is unverified, not cleared by the airMAX M ranges (r2 S1).
   X("airmax-m", AIRMAX_M,
-    "The airMAX M firmware version without the XM. or XW. prefix or the leading v (for example 6.3.26). airMAX AC (7.x or 8.x) and airFiber firmware are not covered",
-    ["6.3.24", "6.3.26", "5.6.15"], ["XM.v6.3.24", "v6.3.26", "6.3", "8.7.20", "7.0.0"], ["7.x", "8.x"]),
+    "The airMAX M firmware version without the XM. or XW. prefix or the leading v (for example 6.3.26). airMAX AC (7.x or 8.x) and airFiber 60 are separate products.",
+    ["6.3.24", "6.3.26", "5.6.15"], ["XM.v6.3.24", "v6.3.26", "6.3", "8.7.20", "7.0.0"], ["7.x", "8.x", "60"]),
   X("ltu-ptmp", UNIFI, "The LTU firmware version (for example 2.4.2)", ["2.4.2"], ["v2.4.2", "2.4"]),
   X("solarpoint-solarswitch", UNIFI, "The SolarPoint or SolarSwitch firmware version (for example 2.0.3)", ["2.0.3"], ["2.0", "v2.0.3"]),
   // UniFi Express (2026-12-19): records name 3.2.5 and 4.0.14 to 4.0.21. The major is capped at 4 (as airMAX M caps at 6)
@@ -587,6 +599,92 @@ PATTERNS.push({
   record: ["16.2", "17.10", "MX 18.211.2", "18.211.2", "MX 26.1.6", "18.107.12"],
   reject: ["MX18.211.2", "MX", "MX 18", "18", "18.211.2.1", "MR 33.1.2", "-16-2", ".16.6", "-3", "wired-18-211-2"],
 });
+
+// 11 audited Ubiquiti products (2026-12-28): every hosted CVE record and description verified against the published
+// vendor file and texts file. Each pattern caps its major version to the verified firmware line so cross-product or
+// out-of-line versions (such as UniFi Network 9.x/10.x or airMAX M 6.x) stay unverified instead of not_affected.
+PATTERNS.push(
+  X(
+    "uisp-application",
+    String.raw`^[12]\.\d{1,2}\.\d{1,3}$`,
+    "The UISP Application version (for example 2.4.220)",
+    ["2.4.220", "2.4.211", "1.7.5"],
+    ["2.4", "v2.4.220", "2.4.220.1", "3.0.0", "9.0.114"],
+  ),
+  X(
+    "edgemax-edgeswitch",
+    String.raw`^1\.\d{1,2}\.\d{1,3}$`,
+    "The EdgeSwitch firmware version without a leading v (for example 1.12.2)",
+    ["1.12.2", "1.11.1", "1.10.4"],
+    ["1.12", "v1.12.2", "1.12.2.1", "2.0.0", "9.0.114"],
+  ),
+  X(
+    "unifi-building-bridge",
+    String.raw`^[1-3]\.\d{1,2}\.\d{1,3}$`,
+    "The UniFi Building Bridge firmware version (for example 3.1.7)",
+    ["3.1.7", "3.1.5", "2.1.4"],
+    ["3.1", "v3.1.7", "3.1.7.1", "4.0.0", "9.0.114"],
+  ),
+  X(
+    "unifi-building-bridge-xg",
+    String.raw`^1\.\d{1,2}\.\d{1,3}$`,
+    "The UniFi Building Bridge XG firmware version (for example 1.2.3)",
+    ["1.2.3", "1.2.2"],
+    ["1.2", "v1.2.3", "1.2.3.1", "2.0.0", "9.0.114"],
+  ),
+  X(
+    "unifi-device-bridge",
+    String.raw`^1\.\d{1,2}\.\d{1,3}$`,
+    "The UniFi Device Bridge firmware version (for example 1.4.2)",
+    ["1.4.2", "1.4.1"],
+    ["1.4", "v1.4.2", "1.4.2.1", "2.0.0", "9.0.114"],
+  ),
+  X(
+    "unifi-switches",
+    String.raw`^[1-7]\.\d{1,2}\.\d{1,3}$`,
+    "The UniFi Switch firmware version (for example 6.6.61), not the UniFi Network application version",
+    ["6.6.61", "4.0.6", "7.0.50"],
+    ["6.6", "v6.6.61", "6.6.61.1", "8.0.0", "9.0.114"],
+  ),
+  X(
+    "airfiber-af60",
+    String.raw`^[12]\.\d{1,2}\.\d{1,3}$`,
+    "The airFiber 60 firmware version (for example 2.6.8)",
+    ["2.6.8", "2.6.7"],
+    ["2.6", "v2.6.8", "2.6.8.1", "3.0.0", "9.0.114"],
+    ["60"],
+  ),
+  X(
+    "airfiber-af60-xg",
+    String.raw`^1\.\d{1,2}\.\d{1,3}$`,
+    "The airFiber 60 XG firmware version (for example 1.2.3)",
+    ["1.2.3", "1.2.2"],
+    ["1.2", "v1.2.3", "1.2.3.1", "2.0.0", "9.0.114"],
+    ["60"],
+  ),
+  X(
+    "unifi-usg-firmware",
+    String.raw`^4\.\d{1,2}\.\d{1,3}$`,
+    "The UniFi Security Gateway (USG) firmware version (for example 4.4.34)",
+    ["4.4.34", "4.4.33", "4.4.57"],
+    ["4.4", "v4.4.34", "4.4.34.1", "3.9.0", "5.1.26", "9.0.114"],
+  ),
+  X(
+    "airmax-ac",
+    String.raw`^[78]\.\d{1,2}\.\d{1,3}$`,
+    "The airMAX AC firmware version without the WA. or XC. prefix or the leading v (for example 8.7.21). airMAX M (6.x) is a separate product.",
+    ["8.7.21", "8.7.20", "7.2.4"],
+    ["WA.v8.7.21", "v8.7.21", "8.7", "6.3.26", "9.0.0"],
+    ["6.x"],
+  ),
+  X(
+    "unifi-lte-backup",
+    String.raw`^[1-6]\.\d{1,2}\.\d{1,3}$`,
+    "The UniFi LTE Backup firmware version (for example 6.6.57)",
+    ["6.6.57", "6.6.56"],
+    ["6.6", "v6.6.57", "6.6.57.1", "7.0.0", "9.0.114"],
+  ),
+);
 
 const PATTERN_SLUGS = new Set(PATTERNS.map((c) => c.slug));
 const compiled = (c: PatternCase) => new RegExp(c.pattern);
@@ -825,9 +923,9 @@ for (const c of PATTERNS.filter((c) => c.hint))
   });
 
 // P6 also holds the empty-on-purpose hints (6: Meraki MR left the list when it was held in U2.4e; the UniFi gateway products, Meraki MX and SonicOS got a hint); null or absent, as the lint rejects an empty string.
-test("P6: the 44 U2.4e products, QuMagie, QTS, FortiPortal, SMA 100, FortiWeb, FortiADC, SonicWall Email Security, Meraki MX, SonicOS, the 17 Ubiquiti ones and the 12 earlier ones carry a pattern; the 26 held products carry none; 6 hints stay empty", () => {
-  assert.equal(PATTERNS.length, 82);
-  assert.equal(new Set(PATTERNS.map((c) => c.slug)).size, 82);
+test("P6: the 44 U2.4e products, QuMagie, QTS, FortiPortal, SMA 100, FortiWeb, FortiADC, SonicWall Email Security, Meraki MX, SonicOS, the 17 Ubiquiti ones, the 12 earlier ones, and the 11 audited Ubiquiti ones carry a pattern; the 26 held products carry none; 6 hints stay empty", () => {
+  assert.equal(PATTERNS.length, 93);
+  assert.equal(new Set(PATTERNS.map((c) => c.slug)).size, 93);
   assert.equal(HELD_NO_PATTERN.length, 26);
   for (const c of PATTERNS) assert.equal(typeof get(c.slug).version_pattern, "string", `${c.slug} has no pattern`);
   assert.equal(new Set(EMPTY_HINTS).size, 6);
@@ -981,8 +1079,8 @@ for (const [id, entries, slug, version, want] of [
     assert.ok(new RegExp(vp as string).test(version), `pattern accepts ${version}`);
     assert.equal(verdictOf([...entries], slug, version), want);
   });
-// CVE-2026-21639 lists airMAX M 0 to < 6.3.24 beside airMAX AC 0 to < 8.7.21 (no catalog product yet). An AC version
-// typed for airMAX M must be unverified, not cleared by the M range (r2 S1).
+// CVE-2026-21639 lists airMAX M 0 to < 6.3.24 beside airMAX AC 0 to < 8.7.21 (separate product airmax-ac). An AC
+// version typed for airMAX M must be unverified, not cleared by the M range (r2 S1).
 const AIRMAX_21639 = [ubnt("airMAX M", { version: "0", lessThan: "6.3.24" })];
 test("N5 evaluate: CVE-2026-21639 airmax-m 8.7.20 (an airMAX AC version) is unverified", () => {
   assert.equal(verdictOf([...AIRMAX_21639], "airmax-m", "8.7.20"), "unverified");
@@ -1053,6 +1151,84 @@ for (const [version, want] of [
   test(`N5-why: CVE-2026-77544 unifi-express ${version} is ${want} under an any-version pattern, so the catalog pattern rejects it`, () => {
     assert.equal(evaluate(EXPRESS_77544.map((a) => normalizeEntry(a)), { version, versionPattern: ANY }).status, want);
     assert.equal(new RegExp(get("unifi-express").version_pattern as string).test(version), false);
+  });
+
+// 11 audited Ubiquiti products (2026-12-28): real-record evaluation pins from the hosted Ubiquiti vendor file.
+const UISP_27216 = [ubnt("UISP Application", { version: "2.4.220", lessThan: "2.4.220" })];
+const EDGESWITCH_77532 = [ubnt("EdgeMAX EdgeSwitch", { version: "0", lessThan: "1.12.2" })];
+const EDGESWITCH_48978 = [ubnt("EdgeMAX EdgeSwitch", { version: "1.11.1", lessThan: "1.11.1" })];
+const UBB_21638 = [ubnt("UniFi Building Bridge", { version: "0", lessThan: "3.1.7" })];
+const UBB_XG_21638 = [ubnt("UniFi Building Bridge XG", { version: "0", lessThan: "1.2.3" })];
+const UDB_21638 = [ubnt("UniFi Device Bridge", { version: "0", lessThan: "1.4.2" })];
+const USW_25651 = [ubnt("UniFi Switches", { version: "0", lessThan: "4.0.6" })];
+const USW_22054 = [ubnt("UniFi Switches", { version: "6.6.61", lessThan: "6.6.61" })];
+const AF60_21639 = [ubnt("airFiber 60", { version: "0", lessThan: "2.6.8" })];
+const AF60_XG_21639 = [ubnt("airFiber 60 XG", { version: "0", lessThan: "1.2.3" })];
+const USG_25651 = [ubnt("UniFi Security Gateway (USG)", { version: "0", lessThan: "4.4.34" })];
+const AIRMAX_AC_21639 = [ubnt("airMAX AC", { version: "0", lessThan: "8.7.21" })];
+const LTE_22054 = [ubnt("UniFi LTE Backup", { version: "6.6.57", lessThan: "6.6.57" })];
+for (const [id, entries, slug, version, accepted, want] of [
+  ["CVE-2025-27216", UISP_27216, "uisp-application", "2.4.219", true, "affected"],
+  ["CVE-2025-27216", UISP_27216, "uisp-application", "2.4.220", true, "unverified"],
+  ["CVE-2025-27216", UISP_27216, "uisp-application", "3.0.0", false, "unverified"],
+  ["CVE-2026-77532", EDGESWITCH_77532, "edgemax-edgeswitch", "1.12.1", true, "affected"],
+  ["CVE-2026-77532", EDGESWITCH_77532, "edgemax-edgeswitch", "1.12.2", true, "not_affected"],
+  ["CVE-2026-77532", EDGESWITCH_77532, "edgemax-edgeswitch", "2.0.0", false, "unverified"],
+  ["CVE-2025-48978", EDGESWITCH_48978, "edgemax-edgeswitch", "1.11.0", true, "affected"],
+  ["CVE-2025-48978", EDGESWITCH_48978, "edgemax-edgeswitch", "1.11.1", true, "unverified"],
+  ["CVE-2026-21638", UBB_21638, "unifi-building-bridge", "3.1.5", true, "affected"],
+  ["CVE-2026-21638", UBB_21638, "unifi-building-bridge", "3.1.7", true, "not_affected"],
+  ["CVE-2026-21638", UBB_21638, "unifi-building-bridge", "4.0.0", false, "unverified"],
+  ["CVE-2026-21638", UBB_XG_21638, "unifi-building-bridge-xg", "1.2.2", true, "affected"],
+  ["CVE-2026-21638", UBB_XG_21638, "unifi-building-bridge-xg", "1.2.3", true, "not_affected"],
+  ["CVE-2026-21638", UBB_XG_21638, "unifi-building-bridge-xg", "2.0.0", false, "unverified"],
+  ["CVE-2026-21638", UDB_21638, "unifi-device-bridge", "1.4.1", true, "affected"],
+  ["CVE-2026-21638", UDB_21638, "unifi-device-bridge", "1.4.2", true, "not_affected"],
+  ["CVE-2026-21638", UDB_21638, "unifi-device-bridge", "2.0.0", false, "unverified"],
+  ["CVE-2019-25651", USW_25651, "unifi-switches", "4.0.5", true, "affected"],
+  ["CVE-2019-25651", USW_25651, "unifi-switches", "4.0.6", true, "not_affected"],
+  ["CVE-2019-25651", USW_25651, "unifi-switches", "9.0.114", false, "unverified"],
+  ["CVE-2024-22054", USW_22054, "unifi-switches", "6.6.60", true, "affected"],
+  ["CVE-2024-22054", USW_22054, "unifi-switches", "6.6.61", true, "unverified"],
+  ["CVE-2026-21639", AF60_21639, "airfiber-af60", "2.6.7", true, "affected"],
+  ["CVE-2026-21639", AF60_21639, "airfiber-af60", "2.6.8", true, "not_affected"],
+  ["CVE-2026-21639", AF60_21639, "airfiber-af60", "3.0.0", false, "unverified"],
+  ["CVE-2026-21639", AF60_XG_21639, "airfiber-af60-xg", "1.2.2", true, "affected"],
+  ["CVE-2026-21639", AF60_XG_21639, "airfiber-af60-xg", "1.2.3", true, "not_affected"],
+  ["CVE-2026-21639", AF60_XG_21639, "airfiber-af60-xg", "2.0.0", false, "unverified"],
+  ["CVE-2019-25651", USG_25651, "unifi-usg-firmware", "4.4.33", true, "affected"],
+  ["CVE-2019-25651", USG_25651, "unifi-usg-firmware", "4.4.34", true, "not_affected"],
+  ["CVE-2019-25651", USG_25651, "unifi-usg-firmware", "5.1.26", false, "unverified"],
+  ["CVE-2026-21639", AIRMAX_AC_21639, "airmax-ac", "8.7.20", true, "affected"],
+  ["CVE-2026-21639", AIRMAX_AC_21639, "airmax-ac", "8.7.21", true, "not_affected"],
+  ["CVE-2026-21639", AIRMAX_AC_21639, "airmax-ac", "6.3.26", false, "unverified"],
+  ["CVE-2024-22054", LTE_22054, "unifi-lte-backup", "6.6.56", true, "affected"],
+  ["CVE-2024-22054", LTE_22054, "unifi-lte-backup", "6.6.57", true, "unverified"],
+  ["CVE-2024-22054", LTE_22054, "unifi-lte-backup", "7.0.0", false, "unverified"],
+] as const)
+  test(`N5 evaluate: ${id} ${slug} ${version} is ${want}${accepted ? "" : " (pattern rejects it)"}`, () => {
+    const vp = get(slug).version_pattern;
+    assert.equal(typeof vp, "string", "version_pattern not set");
+    assert.equal(new RegExp(vp as string).test(version), accepted, `pattern ${accepted ? "accepts" : "rejects"} ${version}`);
+    assert.equal(verdictOf([...entries], slug, version), want);
+  });
+// Why each major version is capped: under the uncapped UniFi pattern, out-of-line or cross-product versions read not_affected.
+for (const [id, entries, slug, version] of [
+  ["CVE-2026-77532", EDGESWITCH_77532, "edgemax-edgeswitch", "2.0.0"],
+  ["CVE-2026-21638", UBB_21638, "unifi-building-bridge", "4.0.0"],
+  ["CVE-2026-21638", UBB_XG_21638, "unifi-building-bridge-xg", "2.0.0"],
+  ["CVE-2026-21638", UDB_21638, "unifi-device-bridge", "2.0.0"],
+  ["CVE-2019-25651", USW_25651, "unifi-switches", "9.0.114"],
+  ["CVE-2026-21639", AF60_21639, "airfiber-af60", "3.0.0"],
+  ["CVE-2026-21639", AF60_XG_21639, "airfiber-af60-xg", "2.0.0"],
+  ["CVE-2019-25651", USG_25651, "unifi-usg-firmware", "5.1.26"],
+  ["CVE-2026-21639", AIRMAX_AC_21639, "airmax-ac", "9.0.0"],
+] as const)
+  test(`N5-why: ${id} ${slug} ${version} is not_affected under the UniFi pattern, which the catalog pattern rejects`, () => {
+    assert.equal(evaluate(entries.map((a) => normalizeEntry(a)), { version, versionPattern: UNIFI }).status, "not_affected");
+    const vp = get(slug).version_pattern;
+    assert.equal(typeof vp, "string", "version_pattern not set");
+    assert.equal(new RegExp(vp as string).test(version), false);
   });
 
 // QTS pins on real QNAP-filed records (qts-cves.json, copied from the hosted records; CVE data is parsed, never run).
