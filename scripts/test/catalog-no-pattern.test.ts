@@ -95,6 +95,7 @@ const NAMED = [
   "photo-station",
   "cisco-secure-email-and-web-manager",
   "cisco-data-center-network-manager",
+  "fortios-6k7k",
   "fireware-os",
   "pfsense",
   "pfsense-pkg-frr",

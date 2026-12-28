@@ -987,6 +987,11 @@ for (const c of PATTERNS) if (c.hint) HINTS[c.slug] = c.hint;
 // - cisco-data-center-network-manager: records skip builds that sibling records list (CVE-2024-20281 lists 12.1.1e but
 //   not 12.1.1 or 12.1.1p) and mix spellings for one line (12.1(1) and 12.1.1, 11.5(3a), 10.3(1)R(1)), so an unlisted
 //   affected build gives not_listed (the cisco-nexus-dashboard family).
+// Held after the 2026-12-28 Fortinet audit:
+// - fortios-6k7k: both hosted records (CVE-2023-25610 and CVE-2023-27997) list sparse exact releases and gapped ranges
+//   (e.g. 6.4.2, 6.4.6, 6.4.8, 6.4.10, 6.4.12; 7.0.5, 7.0.10) under defaultStatus unaffected while CVE-2023-25610's text
+//   calls 6.4.0-6.4.10 and 6.2.0-6.2.10 and below affected and CVE-2023-27997's solutions name 7.0.12+ and 6.2.15+, so
+//   unlisted versions such as 6.4.9, 6.2.8 and 7.0.6 would read not_affected (pinned below).
 // Fireware OS is held too (see N2b).
 // NAMED in catalog-no-pattern.test.ts (U2.5, NP4) mirrors this list: releasing a hold edits both.
 const HELD_NO_PATTERN = [
@@ -1016,6 +1021,7 @@ const HELD_NO_PATTERN = [
   "photo-station",
   "cisco-secure-email-and-web-manager",
   "cisco-data-center-network-manager",
+  "fortios-6k7k",
 ];
 const EMPTY_HINTS = [
   "fortiproxy",
@@ -1049,10 +1055,10 @@ for (const c of PATTERNS.filter((c) => c.hint))
   });
 
 // P6 also holds the empty-on-purpose hints (6: Meraki MR left the list when it was held in U2.4e; the UniFi gateway products, Meraki MX and SonicOS got a hint); null or absent, as the lint rejects an empty string.
-test("P6: the 44 U2.4e products, QuMagie, QTS, FortiPortal, SMA 100, FortiWeb, FortiADC, SonicWall Email Security, Meraki MX, SonicOS, the 17 Ubiquiti ones, the 12 earlier ones, the 11 audited Ubiquiti ones, and the 13 audited Fortinet ones carry a pattern; the 26 held products carry none; 6 hints stay empty", () => {
+test("P6: the 44 U2.4e products, QuMagie, QTS, FortiPortal, SMA 100, FortiWeb, FortiADC, SonicWall Email Security, Meraki MX, SonicOS, the 17 Ubiquiti ones, the 12 earlier ones, the 11 audited Ubiquiti ones, and the 13 audited Fortinet ones carry a pattern; the 27 held products carry none; 6 hints stay empty", () => {
   assert.equal(PATTERNS.length, 106);
   assert.equal(new Set(PATTERNS.map((c) => c.slug)).size, 106);
-  assert.equal(HELD_NO_PATTERN.length, 26);
+  assert.equal(HELD_NO_PATTERN.length, 27);
   for (const c of PATTERNS) assert.equal(typeof get(c.slug).version_pattern, "string", `${c.slug} has no pattern`);
   assert.equal(new Set(EMPTY_HINTS).size, 6);
   for (const slug of EMPTY_HINTS) assert.ok(get(slug).version_hint == null, `${slug} hint should be empty`);
@@ -1843,6 +1849,14 @@ for (const version of ["9.4.4", "7.2.3"])
 test("N6 evaluate: CVE-2024-31488 fortinac 9.4.3 stays affected with the override row", () => {
   assert.equal(fortiVerdict("fortinac", "CVE-2024-31488", FNAC_31488, "9.4.3").status, "affected");
 });
+// Why fortios-6k7k is held: CVE-2023-25610 lists sparse exacts (7.0.5; 6.4.2, 6.4.6, 6.4.8, 6.4.10; 6.2.4, 6.2.6-6.2.7,
+// 6.2.9-6.2.12) under defaultStatus unaffected while its text calls 6.4.0-6.4.10 and 6.2.0-6.2.10 and below affected.
+const FOS6K7K_25610 = fortiProduct("FortiOS-6K7K", "7.0.5", "6.4.10", "6.4.8", "6.4.6", "6.4.2", "6.2.9-6.2.12", "6.2.6-6.2.7", "6.2.4", "6.0.12-6.0.18", "6.0.10");
+for (const version of ["6.4.9", "6.2.8", "7.0.6"])
+  test(`N5-why: CVE-2023-25610 fortios-6k7k ${version} is not_affected under the generic Fortinet pattern, so fortios-6k7k stays held`, () => {
+    assert.equal(get("fortios-6k7k").version_pattern ?? null, null);
+    assert.equal(fortiVerdict("fortios-6k7k", "CVE-2023-25610", FOS6K7K_25610, version, { pattern: FORTI }).status, "not_affected");
+  });
 
 // SonicWall Email Security pins, built from the Email Security CNA data of real SonicWall-filed records (cvelistV5,
 // 2026-12-19): one entry, defaultStatus unknown (absent on the 2021 records, which reads the same), each version an
