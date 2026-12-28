@@ -1193,3 +1193,25 @@ Deno.test("D1-H14d the production cap leaves margin under the lowest hosted fail
   ok(fetched <= cap && fetched > cap - H.MAX_ITEMS, `fetched ${fetched}, cap ${cap}`);
   eq(body.stopped, "items", "stopped by the cap");
 });
+
+// ---------------------------------------- a fetched copy older than the deltaLog item
+
+// Hosted, 2026-12-16: raw.githubusercontent.com served five records in the version before the one
+// the deltaLog named. The run stored the old copy, moved past the items and reported nothing.
+const STALE_ID = bigId(1);
+function staleRun(): { log: Json[]; records: Json[] } {
+  const { log, records } = bigRun(3);
+  const at = log[0].updated[0].dateUpdated;
+  for (const r of records) r.cveMetadata.dateUpdated = at;
+  records[1].cveMetadata.dateUpdated = "2026-11-20T23:10:00.000Z"; // STALE_ID: older than its item's 23:59
+  return { log, records };
+}
+
+Deno.test("ST1 a record older than its deltaLog item is never passed in silence", async () => {
+  const { log, records } = staleRun();
+  const { deps, calls, store } = fakeDeps({ log, records, cursor: LAST_F });
+  await handle(req(SECRET), deps);
+  const passed = store.cursor === BIG_F;
+  const reported = calls.apply.flatMap((a) => a.issues).some((i) => i.cve_id === STALE_ID);
+  ok(!passed || reported, `the cursor moved past ${STALE_ID} (${store.cursor}) and no issue names it`);
+});
