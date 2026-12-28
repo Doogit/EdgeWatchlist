@@ -826,6 +826,8 @@
      "7.0.0"
     ]
    },
+   "version_pattern": "^[vV]?(?:6\\.[23]|7\\.[024])\\.(?:\\d|[1-9]\\d)$",
+   "version_hint": "Three-part release on the 6.2, 6.3, 7.0, 7.2 or 7.4 line, for example 7.2.1 (a leading v is fine; leave off the build number). Older or newer lines stay unverified.",
    "trains": [
     {
      "train": "*",
@@ -923,6 +925,8 @@
      "8.5.0"
     ]
    },
+   "version_pattern": "^[vV]?(?:8\\.5\\.[0-5]|8\\.6\\.(?:\\d|[1-9]\\d))$",
+   "version_hint": "Three-part release on the 8.5 or 8.6 line, for example 8.6.8 (a leading v is fine; leave off the build number). Older lines, and 8.5 after 8.5.5, stay unverified.",
    "trains": [
     {
      "train": "*",
@@ -954,6 +958,8 @@
      "8.5.0"
     ]
    },
+   "version_pattern": "^[vV]?8\\.[56]\\.(?:\\d|[1-9]\\d)$",
+   "version_hint": "Three-part release on the 8.5 or 8.6 line, for example 8.6.6 (a leading v is fine; leave off the build number). Older or newer lines stay unverified.",
    "trains": [
     {
      "train": "*",
@@ -985,6 +991,8 @@
      "7.4.0"
     ]
    },
+   "version_pattern": "^[vV]?(?:7\\.[02]\\.[0-5]|7\\.[46]\\.(?:\\d|[1-9]\\d))$",
+   "version_hint": "Three-part release on the 7.0, 7.2, 7.4 or 7.6 line, for example 7.4.8 (a leading v is fine; leave off the build number). Older lines, and 7.0 or 7.2 after 7.0.5 or 7.2.5, stay unverified.",
    "trains": [
     {
      "train": "*",
@@ -1016,6 +1024,8 @@
      "7.4.0"
     ]
    },
+   "version_pattern": "^[vV]?(?:7\\.0\\.[0-7]|7\\.2\\.[0-6]|7\\.[46]\\.(?:\\d|[1-9]\\d))$",
+   "version_hint": "Three-part release on the 7.0, 7.2, 7.4 or 7.6 line, for example 7.4.6 (a leading v is fine; leave off the build number). Older lines, and 7.0 after 7.0.7 or 7.2 after 7.2.6, stay unverified.",
    "trains": [
     {
      "train": "*",
@@ -1047,6 +1057,8 @@
      "9.2.0"
     ]
    },
+   "version_pattern": "^[vV]?(?:7\\.2|9\\.4)\\.(?:\\d|[1-9]\\d)$",
+   "version_hint": "Three-part release on the 7.2 or 9.4 line, for example 9.4.5 (a leading v is fine; leave off the build number). Other lines stay unverified.",
    "trains": [
     {
      "train": "*",
@@ -1078,6 +1090,8 @@
      "7.6.0"
     ]
    },
+   "version_pattern": "^[vV]?(?:7\\.2\\.\\d|7\\.4\\.[0-4]|7\\.6\\.(?:\\d|[1-9]\\d))$",
+   "version_hint": "Three-part release on the 7.2, 7.4 or 7.6 line, for example 7.6.6 (a leading v is fine; leave off the build number). Older lines, and 7.2 after 7.2.9 or 7.4 after 7.4.4, stay unverified.",
    "trains": [
     {
      "train": "*",
@@ -1109,6 +1123,8 @@
      "4.4.0"
     ]
    },
+   "version_pattern": "^[vV]?(?:4\\.4\\.[01]|4\\.5\\.(?:\\d|[1-9]\\d))$",
+   "version_hint": "Three-part release on the 4.4 or 4.5 line, for example 4.5.8 (a leading v is fine; leave off the build number). Older lines, and 4.4 after 4.4.1, stay unverified.",
    "trains": [
     {
      "train": "*",
@@ -1141,6 +1157,8 @@
      "7.0.8"
     ]
    },
+   "version_pattern": "^[vV]?(?:7\\.0\\.[0-8]|7\\.2\\.[0-5]|7\\.4\\.(?:\\d|[1-9]\\d))$",
+   "version_hint": "Three-part release on the 7.0, 7.2 or 7.4 line, for example 7.4.5 (a leading v is fine; leave off the build number). Older lines, and 7.0 after 7.0.8 or 7.2 after 7.2.5, stay unverified.",
    "trains": [
     {
      "train": "*",
@@ -1172,6 +1190,8 @@
      "6.2.6"
     ]
    },
+   "version_pattern": "^[vV]?(?:6\\.2\\.[0-6]|6\\.4\\.(?:\\d|[1-9]\\d))$",
+   "version_hint": "Three-part release on the 6.2 or 6.4 line, for example 6.4.10 (a leading v is fine; leave off the build number). Older lines, and 6.2 after 6.2.6, stay unverified.",
    "trains": [
     {
      "train": "*",
@@ -1203,6 +1223,8 @@
      "6.2.6"
     ]
    },
+   "version_pattern": "^[vV]?(?:6\\.2\\.[0-6]|7\\.0\\.(?:\\d|[1-9]\\d))$",
+   "version_hint": "Three-part release on the 6.2 or 7.0 line, for example 7.0.6 (a leading v is fine; leave off the build number). Other lines, and 6.2 after 6.2.6, stay unverified.",
    "trains": [
     {
      "train": "*",
@@ -1265,6 +1287,8 @@
      "1.0.1"
     ]
    },
+   "version_pattern": "^[vV]?1\\.0\\.(?:\\d|[1-9]\\d)$",
+   "version_hint": "Three-part release on the 1.0 line, for example 1.0.2 (a leading v is fine; leave off the build number). Other lines stay unverified.",
    "trains": [
     {
      "train": "*",
@@ -1297,6 +1321,8 @@
      "6.6.3"
     ]
    },
+   "version_pattern": "^[vV]?(?:6\\.4\\.[0-2]|6\\.5\\.[01]|6\\.6\\.[0-3]|7\\.[02]\\.(?:\\d|[1-9]\\d))$",
+   "version_hint": "Three-part release on the 6.4, 6.5, 6.6, 7.0 or 7.2 line, for example 7.2.3 (a leading v is fine; leave off the build number). Older lines, and releases after 6.4.2, 6.5.1 or 6.6.3, stay unverified.",
    "trains": [
     {
      "train": "*",
@@ -1562,6 +1588,13 @@
    "reason": "CNA data leaves out versions the advisory calls affected",
    "evidence": "description 4.4.4 and below, 4.2.6 and below, 4.0 and 3.2 all; NVD [3.2.0,<4.2.7] [4.4.0,<4.4.5]; data 4.2.1-<=4.2.6, no 4.2.0",
    "reviewed": "2026-12-17"
+  },
+  {
+   "cve_id": "CVE-2024-31488",
+   "products": ["fortinac"],
+   "reason": "CNA data leaves out versions the advisory calls affected",
+   "evidence": "description \"FortiNAC version 9.4.0 through 9.4.4\" and \"7.2.0 through 7.2.3\"; solutions 9.4.5+, 7.2.4+; data 9.4.0-<=9.4.3, 7.2.0-<=7.2.2, no 9.4.4 or 7.2.3",
+   "reviewed": "2026-12-28"
   },
   {
    "cve_id": "CVE-2024-33509",
