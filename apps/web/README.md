@@ -14,7 +14,7 @@ Production dependencies (`dependencies` in `package.json`, all bundled):
 |---|---|---|---|
 | `react` | 18.3.1 | UI (D-40) | `loose-envify`, `js-tokens` (build-time only, not bundled) |
 | `react-dom` | 18.3.1 | UI rendering; `react-dom/server` runs only in the build-time coverage prerender, not in the bundle | `scheduler` (bundled); `loose-envify` (build-time only) |
-| `react-router` | 7.18.7 | Routes; major 7 because the 6.x advisories are fixed only in 7 (D-40) | `cookie`, `set-cookie-parser` (server code paths; not in today's bundle) |
+| `react-router` | 7.18.8 | Routes; major 7 because the 6.x advisories are fixed only in 7 (D-40) | `cookie`, `set-cookie-parser` (server code paths; not in today's bundle) |
 
 The app also bundles code from this repository by relative path: `packages/matcher`, `packages/display` and `packages/cli/src/eol.ts`. These have no runtime dependencies.
 
