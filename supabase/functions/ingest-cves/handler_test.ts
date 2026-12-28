@@ -71,6 +71,7 @@ function fakeDeps(opts: {
   // Wraps the default fetch: gets the URL and the default answer's producer.
   fetch?: (url: string, base: () => Promise<Fetched>) => Promise<Fetched>;
   now?: () => number; // the injected clock (default performance.now)
+  wallNow?: () => number; // the injected wall clock, epoch ms (default 5 minutes after BIG_F)
   // D1: the fake database keeps the cursor like ingest_cvelist_start/apply do (0007): start returns
   // the stored cursor and a new run id (77, 78, ...); apply refuses a stale cursorFrom, treats a
   // stored cursor already at cursorTo as a replay, and otherwise moves the cursor.
@@ -138,6 +139,7 @@ function fakeDeps(opts: {
     maxItems: opts.maxItems ?? 10,
     // Injected so tests never sleep and control time (R3, R5, R6).
     now: opts.now ?? (() => performance.now()),
+    wallNow: opts.wallNow ?? (() => Date.parse(BIG_F) + 5 * 60_000),
     sleep: (ms: number) => {
       calls.sleeps.push(ms);
       return Promise.resolve();
@@ -349,22 +351,26 @@ const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
 // A log whose newest entry (fetchTime BIG_F) holds n distinct items, on top of
 // the synthetic log, read from cursor LAST_F (the synthetic log's newest entry),
 // so only the big entry is pending. Each item's record is the ubiquiti record
-// under a new id, so every one is in scope.
+// under a new id, so every one is in scope, and carries its item's dateUpdated,
+// as upstream's records do (a served record is never older than its item).
 const LAST_F = "2026-11-20T05:46:00.000Z";
 const BIG_F = "2026-11-21T00:00:00.000Z";
+const BIG_AT = "2026-11-20T23:59:00.000Z";
 const bigId = (i: number): string => `CVE-2026-${200001 + i}`;
+function cloneRecord(id: string, at: string): Json {
+  const r: Json = structuredClone(ubiquitiRec);
+  r.cveMetadata.cveId = id;
+  r.cveMetadata.dateUpdated = at;
+  return r;
+}
 function bigRun(n: number): { log: Json[]; records: Json[]; ids: string[] } {
   const ids = Array.from({ length: n }, (_, i) => bigId(i));
-  const records = ids.map((id) => {
-    const r: Json = structuredClone(ubiquitiRec);
-    r.cveMetadata.cveId = id;
-    return r;
-  });
+  const records = ids.map((id) => cloneRecord(id, BIG_AT));
   const updated = ids.map((id) => ({
     cveId: id,
     cveOrgLink: `https://www.cve.org/CVERecord?id=${id}`,
     githubLink: `https://raw.githubusercontent.com/CVEProject/cvelistV5/main/cves/2026/200xxx/${id}.json`,
-    dateUpdated: "2026-11-20T23:59:00.000Z",
+    dateUpdated: BIG_AT,
   }));
   const log: Json[] = [{ fetchTime: BIG_F, numberOfChanges: n, new: [], updated, error: [] }, ...structuredClone(deltaLog)];
   return { log, records, ids };
@@ -680,12 +686,9 @@ function multiRun(k: number, per: number): { log: Json[]; records: Json[]; ids: 
     const row = Array.from({ length: per }, (_, j) => `CVE-2026-${300000 + i * 1000 + j}`);
     ids.push(row);
     times.push(f);
-    for (const id of row) {
-      const r: Json = structuredClone(ubiquitiRec);
-      r.cveMetadata.cveId = id;
-      records.push(r);
-    }
-    const updated = row.map((id) => ({ cveId: id, cveOrgLink: "", githubLink: "", dateUpdated: iso(Date.parse(f) - 60_000) }));
+    const at = iso(Date.parse(f) - 60_000);
+    for (const id of row) records.push(cloneRecord(id, at));
+    const updated = row.map((id) => ({ cveId: id, cveOrgLink: "", githubLink: "", dateUpdated: at }));
     entries.unshift({ fetchTime: f, numberOfChanges: per, new: [], updated, error: [] });
   }
   return { log: [...entries, ...structuredClone(deltaLog)], records, ids, times };
@@ -985,14 +988,11 @@ Deno.test("D1-H10 mass update: a new record behind a 3,024-item entry is applied
   const newId = "CVE-2026-499999";
   const massIds = Array.from({ length: MASS }, (_, i) => `CVE-2026-${400000 + i}`);
   const records: Json[] = massIds.map((id) => {
-    const r: Json = structuredClone(ubiquitiRec);
-    r.cveMetadata.cveId = id;
+    const r = cloneRecord(id, BIG_AT);
     r.containers.cna.affected = [{ vendor: "Microsoft", product: "Windows", defaultStatus: "unknown", versions: [{ version: "10", status: "affected" }] }];
     return r;
   });
-  const fresh: Json = structuredClone(ubiquitiRec);
-  fresh.cveMetadata.cveId = newId;
-  records.push(fresh);
+  records.push(cloneRecord(newId, "2026-11-21T00:59:00.000Z"));
   const item = (id: string, at: string) => ({ cveId: id, cveOrgLink: "", githubLink: "", dateUpdated: at });
   const log: Json[] = [
     { fetchTime: NEW_F, numberOfChanges: 1, new: [item(newId, "2026-11-21T00:59:00.000Z")], updated: [], error: [] },
@@ -1199,13 +1199,22 @@ Deno.test("D1-H14d the production cap leaves margin under the lowest hosted fail
 // Hosted, 2026-12-16: raw.githubusercontent.com served five records in the version before the one
 // the deltaLog named. The run stored the old copy, moved past the items and reported nothing.
 const STALE_ID = bigId(1);
-function staleRun(): { log: Json[]; records: Json[] } {
-  const { log, records } = bigRun(3);
-  const at = log[0].updated[0].dateUpdated;
-  for (const r of records) r.cveMetadata.dateUpdated = at;
-  records[1].cveMetadata.dateUpdated = "2026-11-20T23:10:00.000Z"; // STALE_ID: older than its item's 23:59
-  return { log, records };
+const STALE_AT = "2026-11-20T23:10:00.000Z";
+const MIN = 60_000;
+const OLDER = { kind: "invalid_record", cve_id: STALE_ID, vendor_raw: "", product_raw: "", raw_value: "record is older than its deltaLog item" };
+const NO_DATE = { ...OLDER, raw_value: "record has no valid dateUpdated" };
+const atAge = (ms: number) => ({ wallNow: () => Date.parse(BIG_F) + ms }); // the wall clock, ms after the entry's fetchTime
+const OTHER_VENDOR = [{ vendor: "Microsoft", product: "Windows", defaultStatus: "unknown", versions: [{ version: "10", status: "affected" }] }];
+
+// Three items in one entry; the record of the one at `staleIndex` is served older than its item.
+function staleRun(staleIndex = 1): { log: Json[]; records: Json[]; ids: string[] } {
+  const run = bigRun(3);
+  if (staleIndex !== 1) run.log[0].updated.splice(staleIndex, 0, ...run.log[0].updated.splice(1, 1));
+  run.records[1].cveMetadata.dateUpdated = STALE_AT;
+  return run;
 }
+const storedIds = (calls: Calls): string[] => calls.apply.flatMap((a) => a.records.map((r) => r.cve_id));
+const allIssues = (calls: Calls): unknown[] => calls.apply.flatMap((a) => a.issues);
 
 Deno.test("ST1 a record older than its deltaLog item is never passed in silence", async () => {
   const { log, records } = staleRun();
@@ -1214,4 +1223,160 @@ Deno.test("ST1 a record older than its deltaLog item is never passed in silence"
   const passed = store.cursor === BIG_F;
   const reported = calls.apply.flatMap((a) => a.issues).some((i) => i.cve_id === STALE_ID);
   ok(!passed || reported, `the cursor moved past ${STALE_ID} (${store.cursor}) and no issue names it`);
+});
+
+Deno.test("ST2 a stale copy mid-batch: the items before it are applied, the cursor stops before it, no issue", async () => {
+  const { log, records, ids } = staleRun();
+  const { deps, calls, store } = fakeDeps({ log, records, cursor: LAST_F });
+  const res = await handle(req(SECRET), deps);
+  eq(res.status, 200, "status");
+  eq(calls.fail.length, 0, "no fail");
+  eq([calls.start, calls.apply.length], [1, 1], "one batch, then the invocation stops");
+  eq([storedIds(calls), allIssues(calls), calls.apply[0].descoped], [[ids[0]], [], []], "only the item before it");
+  eq(calls.apply[0].changes.map((c) => c.cve_id), [ids[0]], "no change row for the held item or the one after it");
+  eq(store.cursor, `${BIG_F}#1`, "cursor before the held item");
+  const s = calls.apply[0].stats as unknown as Record<string, unknown>;
+  eq([s.entries, s.items, s.fetched, s.stored, s.invalid, s.held_cve], [1, 1, 1, 1, 0, STALE_ID], "stats of the cut batch");
+  const body = await res.json();
+  eq([body.status, body.batches, body.stopped, body.cursor], ["ok", 1, "stale", `${BIG_F}#1`], "body");
+  ok(calls.logs.some((l) => l.includes(STALE_ID) && l.includes(STALE_AT) && l.includes(BIG_AT)), "a log line names the CVE and both dates");
+});
+
+Deno.test("ST3 the next run gets the new copy and goes on", async () => {
+  const { log, records, ids } = staleRun();
+  const first = fakeDeps({ log, records, cursor: LAST_F });
+  await handle(req(SECRET), first.deps);
+  const { deps, calls, store } = fakeDeps({ log, records: bigRun(3).records, store: first.store, ...atAge(20 * MIN) });
+  const body = await (await handle(req(SECRET), deps)).json();
+  eq([storedIds(calls), allIssues(calls)], [[ids[1], ids[2]], []], "the held item and the rest, no issue");
+  eq([store.cursor, body.stopped], [BIG_F, "caught_up"], "caught up");
+});
+
+Deno.test("ST4 a stale copy first in the batch: an empty batch is applied with the cursor unchanged", async () => {
+  const { log, records } = staleRun(0);
+  const { deps, calls, store } = fakeDeps({ log, records, cursor: LAST_F });
+  const res = await handle(req(SECRET), deps);
+  eq([res.status, calls.fail.length, calls.apply.length], [200, 0, 1], "one ok run");
+  const a = calls.apply[0];
+  eq([a.cursorFrom, a.cursorTo, store.cursor], [LAST_F, LAST_F, LAST_F], "cursor");
+  eq([a.records, a.issues, a.changes, a.descoped], [[], [], [], []], "nothing in the batch");
+  eq([a.stats.entries, a.stats.items, a.stats.fetched], [0, 0, 0], "stats");
+  eq(a.stats.lag_seconds, (Date.parse(BIG_F) - Date.parse(LAST_F)) / 1000, "the lag counts the held entry");
+  eq((await res.json()).stopped, "stale", "stopped");
+});
+
+Deno.test("ST5 a stale copy first with no stored cursor fails the run", async () => {
+  const { log, records } = staleRun(0);
+  const { deps, calls, store } = fakeDeps({ log: [log[0]], records, cursor: null });
+  const res = await handle(req(SECRET), deps);
+  eq([res.status, calls.apply.length, calls.fail.length, store.cursor], [500, 0, 1, null], "failed, nothing applied");
+  ok(calls.fail[0].error.includes(STALE_ID), `the error names the CVE: ${calls.fail[0].error}`);
+});
+
+Deno.test("ST6 a stale copy is held under 60 minutes either side of the entry's fetchTime, then stored with one issue", async () => {
+  for (const age of [60 * MIN - 1, -(60 * MIN - 1)]) {
+    const { log, records } = staleRun();
+    const { deps, store } = fakeDeps({ log, records, cursor: LAST_F, ...atAge(age) });
+    await handle(req(SECRET), deps);
+    eq(store.cursor, `${BIG_F}#1`, `age ${age} ms: held`);
+  }
+  for (const age of [60 * MIN, -60 * MIN]) {
+    const { log, records, ids } = staleRun();
+    const { deps, calls, store } = fakeDeps({ log, records, cursor: LAST_F, ...atAge(age) });
+    const body = await (await handle(req(SECRET), deps)).json();
+    eq([store.cursor, body.stopped], [BIG_F, "caught_up"], `age ${age} ms: not held`);
+    eq(storedIds(calls), ids, `age ${age} ms: the served copy is stored`);
+    eq(allIssues(calls), [OLDER], `age ${age} ms: one issue, constant text`);
+  }
+});
+
+Deno.test("ST7 a CVE listed twice: compared with its newest item, held before its first, aged from its first", async () => {
+  // Same entry: the served copy matches the first item, not the second.
+  const one = bigRun(3);
+  one.records[1].cveMetadata.dateUpdated = STALE_AT;
+  one.log[0].updated[1].dateUpdated = STALE_AT;
+  one.log[0].updated.push({ ...one.log[0].updated[1], dateUpdated: BIG_AT });
+  const a = fakeDeps({ log: one.log, records: one.records, cursor: LAST_F });
+  await handle(req(SECRET), a.deps);
+  eq([a.store.cursor, storedIds(a.calls)], [`${BIG_F}#1`, [one.ids[0]]], "held before the first of the two");
+
+  // Two entries, the first 2 hours older: past the limit, although the second is 5 minutes old.
+  const two = bigRun(3);
+  two.records[1].cveMetadata.dateUpdated = STALE_AT;
+  const early = { ...two.log[0], fetchTime: "2026-11-20T22:00:00.000Z", updated: [{ ...two.log[0].updated[1], dateUpdated: "2026-11-20T21:59:00.000Z" }] };
+  two.log.splice(1, 0, early);
+  const b = fakeDeps({ log: two.log, records: two.records, cursor: LAST_F });
+  await handle(req(SECRET), b.deps);
+  eq([b.store.cursor, allIssues(b.calls)], [BIG_F, [OLDER]], "aged from the first entry");
+});
+
+Deno.test("ST8 a stale copy that is out of scope is held, then passed with an issue and no descope", async () => {
+  const { log, records, ids } = staleRun();
+  records[1].containers.cna.affected = OTHER_VENDOR;
+  const held = fakeDeps({ log, records, cursor: LAST_F });
+  await handle(req(SECRET), held.deps);
+  eq([held.store.cursor, held.calls.apply[0].descoped, allIssues(held.calls)], [`${BIG_F}#1`, [], []], "held");
+  const { deps, calls, store } = fakeDeps({ log, records, store: held.store, ...atAge(60 * MIN) });
+  await handle(req(SECRET), deps);
+  eq([store.cursor, storedIds(calls)], [BIG_F, [ids[2]]], "passed, not stored");
+  eq([calls.apply[0].descoped, allIssues(calls)], [[], [OLDER]], "issue only");
+});
+
+Deno.test("ST9 a record with no readable dateUpdated is not held: processed as before, plus an issue", async () => {
+  for (const bad of [undefined, "not a date"]) {
+    const stored = bigRun(3);
+    stored.records[1].cveMetadata.dateUpdated = bad;
+    const a = fakeDeps({ log: stored.log, records: stored.records, cursor: LAST_F });
+    await handle(req(SECRET), a.deps);
+    eq([a.store.cursor, storedIds(a.calls), allIssues(a.calls)], [BIG_F, stored.ids, [NO_DATE]], `in scope, ${bad}`);
+
+    const out = bigRun(3);
+    out.records[1].cveMetadata.dateUpdated = bad;
+    out.records[1].containers.cna.affected = OTHER_VENDOR;
+    const b = fakeDeps({ log: out.log, records: out.records, cursor: LAST_F });
+    await handle(req(SECRET), b.deps);
+    eq([b.store.cursor, allIssues(b.calls)], [BIG_F, [NO_DATE]], `out of scope, ${bad}`);
+    eq(b.calls.apply[0].descoped.map((d) => [d.cve_id, d.date_updated]), [[STALE_ID, BIG_AT]], `still descoped, ${bad}`);
+  }
+});
+
+Deno.test("ST10 (-) a record as new as its item, or newer, is passed with no issue", async () => {
+  for (const at of [BIG_AT, "2026-11-20T23:59:00Z", "2026-11-21T00:03:00.000Z"]) {
+    const { log, records, ids } = bigRun(3);
+    records[1].cveMetadata.dateUpdated = at;
+    const { deps, calls, store } = fakeDeps({ log, records, cursor: LAST_F });
+    await handle(req(SECRET), deps);
+    eq([store.cursor, storedIds(calls), allIssues(calls)], [BIG_F, ids, []], `record date ${at}`);
+  }
+});
+
+Deno.test("ST11 an old backlog is never held, even when every copy is stale", async () => {
+  const { log, records, ids, times } = multiRun(3, 2);
+  for (const r of records) r.cveMetadata.dateUpdated = LAST_F;
+  const wallNow = () => Date.parse(times[2]) + 24 * HOUR;
+  const { deps, calls, store } = fakeDeps({ log, records, cursor: LAST_F, wallNow });
+  const body = await (await handle(req(SECRET), deps)).json();
+  eq([store.cursor, body.stopped, storedIds(calls)], [times[2], "caught_up", ids.flat()], "all applied");
+  eq(calls.apply.flatMap((a) => a.issues.map((i) => i.cve_id)), ids.flat(), "one issue each");
+});
+
+Deno.test("ST12 an invalid deltaLog item is reported with the batch that passes it, not with the held one", async () => {
+  const { log, records } = staleRun();
+  log[0].updated.unshift({ cveId: "bad-before", dateUpdated: BIG_AT });
+  log[0].updated.push({ cveId: "bad-after", dateUpdated: BIG_AT });
+  const held = fakeDeps({ log, records, cursor: LAST_F });
+  await handle(req(SECRET), held.deps);
+  eq([held.store.cursor, allIssues(held.calls).length, held.calls.apply[0].stats.invalid], [`${BIG_F}#2`, 1, 1], "only the one before");
+  const { deps, calls, store } = fakeDeps({ log, records: bigRun(3).records, store: held.store });
+  await handle(req(SECRET), deps);
+  eq([store.cursor, allIssues(calls).length, calls.apply[0].stats.invalid], [BIG_F, 1, 1], "the other, once");
+});
+
+Deno.test("ST13 a stale copy in a later batch: the batches before it stay applied", async () => {
+  const { log, records, ids } = staleRun(2);
+  const { deps, calls, store } = fakeDeps({ log, records, cursor: LAST_F, maxItems: 2, ...GENEROUS });
+  const body = await (await handle(req(SECRET), deps)).json();
+  eq(calls.apply.map((a) => [a.cursorFrom, a.cursorTo]), [[LAST_F, `${BIG_F}#2`], [`${BIG_F}#2`, `${BIG_F}#2`]], "cursors");
+  eq([storedIds(calls), store.cursor], [[ids[0], ids[2]], `${BIG_F}#2`], "the first batch is stored");
+  eq([body.batches, body.stopped], [2, "stale"], "body");
 });
