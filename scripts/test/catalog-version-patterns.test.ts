@@ -1223,6 +1223,9 @@ const HELD_NO_PATTERN = [
   "cisco-secure-email-and-web-manager",
   "cisco-data-center-network-manager",
   "fortios-6k7k",
+  "license-center",
+  "notification-center",
+  "hyper-data-protector",
 ];
 const EMPTY_HINTS = [
   "fortiproxy",
@@ -1256,10 +1259,10 @@ for (const c of PATTERNS.filter((c) => c.hint))
   });
 
 // P6 also holds the empty-on-purpose hints (6: Meraki MR left the list when it was held in U2.4e; the UniFi gateway products, Meraki MX and SonicOS got a hint); null or absent, as the lint rejects an empty string.
-test("P6: the 44 U2.4e products, QuMagie, QTS, FortiPortal, SMA 100, FortiWeb, FortiADC, SonicWall Email Security, Meraki MX, SonicOS, the 17 Ubiquiti ones, the 12 earlier ones, the 11 audited Ubiquiti ones, the 13 audited Fortinet ones, and the 18 audited QNAP ones carry a pattern; the 27 held products carry none; 6 hints stay empty", () => {
+test("P6: the 44 U2.4e products, QuMagie, QTS, FortiPortal, SMA 100, FortiWeb, FortiADC, SonicWall Email Security, Meraki MX, SonicOS, the 17 Ubiquiti ones, the 12 earlier ones, the 11 audited Ubiquiti ones, the 13 audited Fortinet ones, and the 18 audited QNAP ones carry a pattern; the 30 held products carry none; 6 hints stay empty", () => {
   assert.equal(PATTERNS.length, 124);
   assert.equal(new Set(PATTERNS.map((c) => c.slug)).size, 124);
-  assert.equal(HELD_NO_PATTERN.length, 27);
+  assert.equal(HELD_NO_PATTERN.length, 30);
   for (const c of PATTERNS) assert.equal(typeof get(c.slug).version_pattern, "string", `${c.slug} has no pattern`);
   assert.equal(new Set(EMPTY_HINTS).size, 6);
   for (const slug of EMPTY_HINTS) assert.ok(get(slug).version_hint == null, `${slug} hint should be empty`);

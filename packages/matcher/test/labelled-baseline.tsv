@@ -7,13 +7,13 @@ CVE-2023-47219	qnap	qumagie	2.2.0	affected	affected	>= 2.2 and < 2.2.1
 CVE-2023-47219	qnap	qumagie	2.2.1	not_affected	not_affected	outside every affected range; vendor default is unaffected
 CVE-2023-51366	qnap	qts	QTS 5.1.5.2645 build 20240116	affected	unverified	version format not recognised
 CVE-2023-51366	qnap	qts	QTS 5.1.6.2722 build 20240402	not_affected	unverified	version format not recognised
-CVE-2023-51366	qnap	quts-hero	QuTS hero h5.1.5.2647 build 20240118	affected	unverified	version pattern not set
+CVE-2023-51366	qnap	quts-hero	QuTS hero h5.1.5.2647 build 20240118	affected	unverified	version format not recognised
 CVE-2024-12805	sonicwall	sonicos	6.5.4.15-117n	affected	affected	<= 6.5.4.15-117
 CVE-2024-12805	sonicwall	sonicos	7.0.1-5161	affected	affected	<= 7.0.1-5161
 CVE-2024-12805	sonicwall	sonicos	7.0.1-5165	not_affected	not_listed	outside every stated version; vendor declared no default
 CVE-2024-13086	qnap	qts	QTS 5.1.8.2823 build 20240712	affected	unverified	version format not recognised
 CVE-2024-13086	qnap	qts	QTS 5.2.0.2851 build 20240808	not_affected	not_affected	outside every affected range; vendor default is unaffected
-CVE-2024-13086	qnap	quts-hero	QuTS hero h5.1.8.2823 build 20240712	affected	unverified	version pattern not set
+CVE-2024-13086	qnap	quts-hero	QuTS hero h5.1.8.2823 build 20240712	affected	unverified	version format not recognised
 CVE-2024-20317	cisco	cisco-ios-xr-software	7.10.1	affected	unverified	version pattern not set
 CVE-2024-20317	cisco	cisco-ios-xr-software	7.10.2	not_affected	unverified	version pattern not set
 CVE-2024-20317	cisco	cisco-ios-xr-software	7.9.1	affected	unverified	version pattern not set
@@ -28,8 +28,8 @@ CVE-2024-20478	cisco	cisco-application-policy-infrastructure-controller-apic	6.0
 CVE-2024-20509	cisco	cisco-meraki-mx-firmware	18.107.12	affected	unverified	could not evaluate: unparsed "-16-2"
 CVE-2024-20509	cisco	cisco-meraki-mx-firmware	18.107.13	not_affected	unverified	could not evaluate: unparsed "-16-2"
 CVE-2024-21905	qnap	qts	QTS 5.1.2.2533 build 20230926	affected	unverified	version format not recognised
-CVE-2024-21905	qnap	quts-hero	QuTS hero h5.1.2.2534 build 20230927	affected	unverified	version pattern not set
-CVE-2024-21905	qnap	quts-hero	QuTS hero h5.1.3.2578 build 20231110	not_affected	unverified	version pattern not set
+CVE-2024-21905	qnap	quts-hero	QuTS hero h5.1.2.2534 build 20230927	affected	unverified	version format not recognised
+CVE-2024-21905	qnap	quts-hero	QuTS hero h5.1.3.2578 build 20231110	not_affected	unverified	version format not recognised
 CVE-2024-22397	sonicwall	sonicos	7.1.1-7047	affected	affected	<= 7.1.1-7047
 CVE-2024-23671	fortinet	fortisandbox	4.0.5	not_affected	not_affected	outside every affected range; vendor default is unaffected
 CVE-2024-31491	fortinet	fortisandbox	4.4.2	affected	affected	>= 4.4.0 and <= 4.4.4
@@ -37,8 +37,8 @@ CVE-2024-35279	fortinet	fortios	7.2.4	affected	affected	>= 7.2.4 and <= 7.2.8
 CVE-2024-35279	fortinet	fortios	7.2.9	not_affected	not_affected	outside every affected range; vendor default is unaffected
 CVE-2024-35279	fortinet	fortios	7.4.4	affected	affected	>= 7.4.0 and <= 7.4.4
 CVE-2024-56805	qnap	qts	QTS 5.2.2.2950 build 20241114	affected	affected	>= 5.2 and < 5.2.4.3079 build 20250321
-CVE-2024-56805	qnap	quts-hero	QuTS hero h5.2.2.2952 build 20241116	affected	unverified	version pattern not set
-CVE-2024-56805	qnap	quts-hero	QuTS hero h5.2.4.3079 build 20250321	not_affected	unverified	version pattern not set
+CVE-2024-56805	qnap	quts-hero	QuTS hero h5.2.2.2952 build 20241116	affected	affected	>= 5.2 and < 5.2.4.3079 build 20250321
+CVE-2024-56805	qnap	quts-hero	QuTS hero h5.2.4.3079 build 20250321	not_affected	not_affected	outside every affected range; vendor default is unaffected
 CVE-2025-13937	watchguard	fireware-os	12.10.0	affected	unverified	version pattern not set
 CVE-2025-13937	watchguard	fireware-os	12.11.5	not_affected	unverified	version pattern not set
 CVE-2025-20146	cisco	cisco-ios-xr-software	24.2.2	affected	unverified	version pattern not set
@@ -49,11 +49,11 @@ CVE-2025-23091	ubiquiti	dream-machines	4.1.13	not_affected	unverified	could not 
 CVE-2025-29871	qnap	file-station-5	5.5.0.0	affected	affected	>= 5.5 and < 5.5.6.4847
 CVE-2025-29871	qnap	file-station-5	5.5.6.4847	not_affected	not_affected	outside every affected range; vendor default is unaffected
 CVE-2025-30264	qnap	qts	QTS 5.2.0.2851 build 20240808	affected	affected	>= 5.2 and < 5.2.5.3145 build 20250526
-CVE-2025-30264	qnap	quts-hero	QuTS hero h5.2.0.2851 build 20240808	affected	unverified	version pattern not set
-CVE-2025-30264	qnap	quts-hero	QuTS hero h5.2.5.3138 build 20250519	not_affected	unverified	version pattern not set
+CVE-2025-30264	qnap	quts-hero	QuTS hero h5.2.0.2851 build 20240808	affected	affected	>= 5.2 and < 5.2.5.3138 build 20250519
+CVE-2025-30264	qnap	quts-hero	QuTS hero h5.2.5.3138 build 20250519	not_affected	not_affected	outside every affected range; vendor default is unaffected
 CVE-2025-30273	qnap	qts	QTS 5.2.4.3079 build 20250321	affected	affected	>= 5.2 and < 5.2.5.3145 build 20250526
 CVE-2025-30273	qnap	qts	QTS 5.2.5.3145 build 20250526	not_affected	not_affected	outside every affected range; vendor default is unaffected
-CVE-2025-30273	qnap	quts-hero	QuTS hero h5.2.4.3079 build 20250321	affected	unverified	version pattern not set
+CVE-2025-30273	qnap	quts-hero	QuTS hero h5.2.4.3079 build 20250321	affected	affected	>= 5.2 and < 5.2.5.3138 build 20250519
 CVE-2025-30275	qnap	qsync-central	4.5.0.6	affected	unverified	could not evaluate: unparsed "4.5.x.x .. 4.5.0.7 ( 2025/04/23 )"
 CVE-2025-30275	qnap	qsync-central	4.5.0.7	not_affected	unverified	could not evaluate: unparsed "4.5.x.x .. 4.5.0.7 ( 2025/04/23 )"
 CVE-2025-40596	sonicwall	sma100	10.2.1.15-81sv	affected	affected	<= 10.2.1.15-81
@@ -63,7 +63,7 @@ CVE-2025-48840	fortinet	fortiweb	7.4.9	not_affected	not_affected	outside every a
 CVE-2025-48840	fortinet	fortiweb	7.6.2	affected	affected	>= 7.6.0 and <= 7.6.3
 CVE-2025-52855	qnap	qts	QTS 5.2.5.3145 build 20250526	affected	affected	>= 5.2 and < 5.2.6.3195 build 20250715
 CVE-2025-52855	qnap	qts	QTS 5.2.6.3195 build 20250715	not_affected	not_affected	outside every affected range; vendor default is unaffected
-CVE-2025-52855	qnap	quts-hero	QuTS hero h5.2.5.3138 build 20250519	affected	unverified	version pattern not set
+CVE-2025-52855	qnap	quts-hero	QuTS hero h5.2.5.3138 build 20250519	affected	affected	>= 5.2 and < 5.2.6.3195 build 20250715
 CVE-2025-53595	qnap	qsync-central	5.0.0	affected	unverified	version format not recognised
 CVE-2025-53595	qnap	qsync-central	5.0.0.2	not_affected	unverified	could not evaluate: unparsed "5.0.0 .. 5.0.0.2 ( 2025/07/31 )"
 CVE-2025-54972	fortinet	fortimail	7.4.5	affected	affected	>= 7.4.0 and <= 7.4.5
@@ -79,8 +79,8 @@ CVE-2025-61624	fortinet	fortios	7.4.9	affected	affected	>= 7.4.0 and <= 7.4.9
 CVE-2025-61624	fortinet	fortios	7.6.2	affected	affected	>= 7.6.0 and <= 7.6.4
 CVE-2025-62845	qnap	qurouter	2.6.2.007	affected	affected	>= 2.6 and < 2.6.3.009
 CVE-2025-62845	qnap	qurouter	2.6.3.009	not_affected	not_affected	outside every affected range; vendor default is unaffected
-CVE-2025-66274	qnap	quts-hero	QuTS hero h5.3.0	affected	unverified	version pattern not set
-CVE-2025-66274	qnap	quts-hero	QuTS hero h5.3.2.3354 build 20251225	not_affected	unverified	version pattern not set
+CVE-2025-66274	qnap	quts-hero	QuTS hero h5.3.0	affected	unverified	version format not recognised
+CVE-2025-66274	qnap	quts-hero	QuTS hero h5.3.2.3354 build 20251225	not_affected	unverified	version format not recognised
 CVE-2025-68648	fortinet	fortianalyzer	7.4.3	affected	affected	>= 7.4.0 and <= 7.4.7
 CVE-2026-0401	sonicwall	sonicos	7.3.1-7013	affected	affected	<= 7.3.1-7013
 CVE-2026-0401	sonicwall	sonicos	7.3.2-7010	not_affected	not_listed	outside every stated version; vendor declared no default
