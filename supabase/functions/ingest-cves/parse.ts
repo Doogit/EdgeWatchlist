@@ -308,7 +308,7 @@ export interface DescopedRow {
 export type ParseOutcome =
   | { kind: "record"; row: RecordRow; issues: IssueRow[]; refsDropped: number }
   | { kind: "out_of_scope"; issues: IssueRow[]; descoped: DescopedRow; dateMissing?: true } // dateMissing: descoped.date_updated is the item's date
-  | { kind: "invalid"; issues: IssueRow[] };
+  | { kind: "invalid"; issues: IssueRow[]; staleAt?: string }; // staleAt: the record's dateUpdated, when older than the item's
 
 // ---------------------------------------------------------------- helpers
 
@@ -982,7 +982,12 @@ export interface ParseHooks {
 
 /** Parses one fetched record for one deltaLog item. */
 export async function parseRecord(text: string, item: DeltaItem, catalog: Catalog, hooks: ParseHooks = {}): Promise<ParseOutcome> {
-  const invalid = (why: string): ParseOutcome => ({ kind: "invalid", issues: [issue("invalid_record", item.cveId, "", "", why)] });
+  let date: string | null = null;
+  const invalid = (why: string): ParseOutcome => ({
+    kind: "invalid",
+    issues: [issue("invalid_record", item.cveId, "", "", why)],
+    ...(date !== null && Date.parse(date) < Date.parse(item.upstreamAt) && { staleAt: date }),
+  });
   if (typeof text !== "string") return invalid("record is not text");
   if (text.length > LIMITS.maxRecordChars) return invalid(`record is longer than ${LIMITS.maxRecordChars} characters`);
   let rec: Json;
@@ -991,6 +996,7 @@ export async function parseRecord(text: string, item: DeltaItem, catalog: Catalo
   } catch {
     return invalid("record is not JSON");
   }
+  if (isObject(rec) && isObject(rec.cveMetadata)) date =normalizeUpstreamAt(rec.cveMetadata.dateUpdated);
   // ADP containers are checked one by one in parseChecked (adpProblem); these checks cover the rest of the record.
   const core = isObject(rec) && isObject(rec.containers) ? { ...rec, containers: { ...rec.containers, adp: undefined } } : rec;
   // A record nested deeper than any real one could parse here and then fail its apply batch.

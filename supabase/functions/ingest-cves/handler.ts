@@ -210,11 +210,12 @@ function pendingAt(entries: DeltaEntry[], cursor: string): DeltaEntry[] {
   });
 }
 
-// The record's own dateUpdated: null when it has no readable one, undefined for an invalid record.
+// The record's own dateUpdated: null when it has no readable one. For an invalid record (it has
+// its own issue) only a date older than the item's, else undefined.
 function recordDate(o: ParseOutcome): string | null | undefined {
   if (o.kind === "record") return o.row.record_updated_at;
   if (o.kind === "out_of_scope") return o.dateMissing ? null : o.descoped.date_updated;
-  return undefined;
+  return o.staleAt;
 }
 
 type Run = { runId: number; cursor: string | null };
