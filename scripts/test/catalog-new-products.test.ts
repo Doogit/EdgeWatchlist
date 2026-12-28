@@ -247,6 +247,19 @@ const PATTERNED_LATER = new Set([
   "unifi-usg-firmware",
   "airmax-ac",
   "unifi-lte-backup",
+  "fortiwebmanager",
+  "fortiwlc",
+  "fortiwlm",
+  "fortiextender",
+  "fortiap",
+  "fortinac",
+  "fortinac-f",
+  "fortiwan",
+  "fortiap-w2",
+  "fortiap-s",
+  "fortiap-u",
+  "fortiswitch-ax-fixed",
+  "fortiddos-f",
 ]);
 for (const n of NEW)
   test(`NP1: ${n.slug} is in ${n.vendor}.json with its name, kind and aliases${PATTERNED_LATER.has(n.slug) ? "" : ", and no pattern or hint"}`, () => {

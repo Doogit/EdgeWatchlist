@@ -306,6 +306,20 @@ const THIN = new Set([
   "unifi-usg-firmware",
   "airmax-ac",
   "unifi-lte-backup",
+  // 13 audited Fortinet products (2026-12-28): no entries in pilot-cves.json.
+  "fortiwebmanager",
+  "fortiwlc",
+  "fortiwlm",
+  "fortiextender",
+  "fortiap",
+  "fortinac",
+  "fortinac-f",
+  "fortiwan",
+  "fortiap-w2",
+  "fortiap-s",
+  "fortiap-u",
+  "fortiswitch-ax-fixed",
+  "fortiddos-f",
 ]);
 const X = (slug: string, pattern: string, hint: string, accept: string[], reject: string[], mentions: string[] = []): PatternCase => ({
   slug,
@@ -686,6 +700,118 @@ PATTERNS.push(
   ),
 );
 
+// 13 audited Fortinet products (2026-12-28): every hosted CVE record and description verified against the published
+// fortinet vendor file and texts file. Every entry has defaultStatus unaffected, so each pattern restricts to verified
+// trains and caps any train covered by an "all versions" or EOL-without-fix record at the highest release its data
+// names. FortiNAC carries one unverified_overrides row (CVE-2024-31488: data ends at 9.4.3 / 7.2.2 while text calls
+// 9.4.4 / 7.2.3 affected). FortiOS-6K7K is explicitly held in HELD_NO_PATTERN (both records list sparse exacts/gaps).
+PATTERNS.push(
+  X(
+    "fortiwebmanager",
+    String.raw`^[vV]?(?:6\.[23]|7\.[024])\.(?:\d|[1-9]\d)$`,
+    "Three-part release on the 6.2, 6.3, 7.0, 7.2 or 7.4 line, for example 7.2.1 (a leading v is fine; leave off the build number). Older or newer lines stay unverified.",
+    ["7.2.1", "7.2.0", "7.0.4", "6.3.0", "6.2.4", "7.4.0", "v7.2.1", "V7.0.5"],
+    ["6.0.2", "6.1.0", "7.6.0", "7.2", "7.2.0.1", "07.2.0", "7.2.01", "7.2.100", "7.2.0 build 1234", "FortiWebManager 7.2.0"],
+    ["6.2", "6.3", "7.0", "7.2", "7.4"],
+  ),
+  X(
+    "fortiwlc",
+    String.raw`^[vV]?(?:8\.5\.[0-5]|8\.6\.(?:\d|[1-9]\d))$`,
+    "Three-part release on the 8.5 or 8.6 line, for example 8.6.8 (a leading v is fine; leave off the build number). Older lines, and 8.5 after 8.5.5, stay unverified.",
+    ["8.6.8", "8.6.0", "8.5.0", "8.5.5", "v8.6.8", "V8.5.3", "8.6.10"],
+    ["8.4.8", "8.4.3", "8.3.3", "8.2.7", "8.5.6", "8.7.0", "9.0.0", "8.6", "8.6.0.1", "08.6.0", "8.6.01", "8.6.100", "8.6.0 build 1234"],
+    ["8.5", "8.6"],
+  ),
+  X(
+    "fortiwlm",
+    String.raw`^[vV]?8\.[56]\.(?:\d|[1-9]\d)$`,
+    "Three-part release on the 8.5 or 8.6 line, for example 8.6.6 (a leading v is fine; leave off the build number). Older or newer lines stay unverified.",
+    ["8.6.6", "8.6.0", "8.5.4", "8.5.5", "v8.6.6", "V8.5.0", "8.6.10"],
+    ["8.4.0", "8.7.0", "9.0.0", "8.6", "8.6.0.1", "08.6.0", "8.6.01", "8.6.100", "8.6.0 build 1234"],
+    ["8.5", "8.6"],
+  ),
+  X(
+    "fortiextender",
+    String.raw`^[vV]?(?:7\.[02]\.[0-5]|7\.[46]\.(?:\d|[1-9]\d))$`,
+    "Three-part release on the 7.0, 7.2, 7.4 or 7.6 line, for example 7.4.8 (a leading v is fine; leave off the build number). Older lines, and 7.0 or 7.2 after 7.0.5 or 7.2.5, stay unverified.",
+    ["7.4.8", "7.6.4", "7.0.5", "7.2.5", "7.0.0", "v7.4.8", "V7.6.1", "7.4.10"],
+    ["5.3.2", "4.2.6", "6.0.0", "7.0.6", "7.2.6", "7.8.0", "8.0.0", "7.4", "7.4.0.1", "07.4.0", "7.4.01", "7.4.100", "7.4.0 build 1234"],
+    ["7.0", "7.2", "7.4", "7.6"],
+  ),
+  X(
+    "fortiap",
+    String.raw`^[vV]?(?:7\.0\.[0-7]|7\.2\.[0-6]|7\.[46]\.(?:\d|[1-9]\d))$`,
+    "Three-part release on the 7.0, 7.2, 7.4 or 7.6 line, for example 7.4.6 (a leading v is fine; leave off the build number). Older lines, and 7.0 after 7.0.7 or 7.2 after 7.2.6, stay unverified.",
+    ["7.4.6", "7.6.3", "7.0.7", "7.2.6", "7.0.0", "v7.4.6", "V7.6.0", "7.4.10"],
+    ["6.4.9", "6.4.0", "6.2.6", "7.0.8", "7.2.7", "7.8.0", "8.0.0", "7.4", "7.4.0.1", "07.4.0", "7.4.01", "7.4.100", "7.4.0 build 1234"],
+    ["7.0", "7.2", "7.4", "7.6"],
+  ),
+  X(
+    "fortinac",
+    String.raw`^[vV]?(?:7\.2|9\.4)\.(?:\d|[1-9]\d)$`,
+    "Three-part release on the 7.2 or 9.4 line, for example 9.4.5 (a leading v is fine; leave off the build number). Other lines stay unverified.",
+    ["9.4.5", "9.4.0", "7.2.4", "7.2.0", "v9.4.5", "V7.2.1", "9.4.10"],
+    ["9.2.8", "9.1.10", "8.8.11", "8.7.6", "7.4.0", "7.6.0", "9.4", "9.4.0.1", "09.4.0", "9.4.01", "9.4.100", "9.4.0 build 1234"],
+    ["7.2", "9.4"],
+  ),
+  X(
+    "fortinac-f",
+    String.raw`^[vV]?(?:7\.2\.\d|7\.4\.[0-4]|7\.6\.(?:\d|[1-9]\d))$`,
+    "Three-part release on the 7.2, 7.4 or 7.6 line, for example 7.6.6 (a leading v is fine; leave off the build number). Older lines, and 7.2 after 7.2.9 or 7.4 after 7.4.4, stay unverified.",
+    ["7.6.6", "7.6.3", "7.4.4", "7.2.9", "7.2.0", "v7.6.6", "V7.4.0", "7.6.10"],
+    ["7.0.0", "7.2.10", "7.4.5", "7.8.0", "8.0.0", "9.4.5", "7.6", "7.6.0.1", "07.6.0", "7.6.01", "7.6.100", "7.6.0 build 1234"],
+    ["7.2", "7.4", "7.6"],
+  ),
+  X(
+    "fortiwan",
+    String.raw`^[vV]?(?:4\.4\.[01]|4\.5\.(?:\d|[1-9]\d))$`,
+    "Three-part release on the 4.4 or 4.5 line, for example 4.5.8 (a leading v is fine; leave off the build number). Older lines, and 4.4 after 4.4.1, stay unverified.",
+    ["4.5.8", "4.5.0", "4.4.1", "4.4.0", "v4.5.8", "V4.4.1", "4.5.10"],
+    ["4.3.1", "4.2.7", "4.1.3", "4.0.6", "4.4.2", "4.6.0", "5.0.0", "4.5", "4.5.0.1", "04.5.0", "4.5.01", "4.5.100", "4.5.0 build 1234"],
+    ["4.4", "4.5"],
+  ),
+  X(
+    "fortiap-w2",
+    String.raw`^[vV]?(?:7\.0\.[0-8]|7\.2\.[0-5]|7\.4\.(?:\d|[1-9]\d))$`,
+    "Three-part release on the 7.0, 7.2 or 7.4 line, for example 7.4.5 (a leading v is fine; leave off the build number). Older lines, and 7.0 after 7.0.8 or 7.2 after 7.2.5, stay unverified.",
+    ["7.4.5", "7.4.0", "7.2.5", "7.0.8", "7.0.0", "v7.4.5", "V7.2.3", "7.4.10"],
+    ["6.4.10", "6.2.6", "7.0.9", "7.2.6", "7.6.0", "8.0.0", "7.4", "7.4.0.1", "07.4.0", "7.4.01", "7.4.100", "7.4.0 build 1234"],
+    ["7.0", "7.2", "7.4"],
+  ),
+  X(
+    "fortiap-s",
+    String.raw`^[vV]?(?:6\.2\.[0-6]|6\.4\.(?:\d|[1-9]\d))$`,
+    "Three-part release on the 6.2 or 6.4 line, for example 6.4.10 (a leading v is fine; leave off the build number). Older lines, and 6.2 after 6.2.6, stay unverified.",
+    ["6.4.10", "6.4.0", "6.2.6", "6.2.0", "v6.4.10", "V6.2.6"],
+    ["6.0.0", "6.2.7", "7.0.0", "6.4", "6.4.0.1", "06.4.0", "6.4.01", "6.4.100", "6.4.0 build 1234"],
+    ["6.2", "6.4"],
+  ),
+  X(
+    "fortiap-u",
+    String.raw`^[vV]?(?:6\.2\.[0-6]|7\.0\.(?:\d|[1-9]\d))$`,
+    "Three-part release on the 6.2 or 7.0 line, for example 7.0.6 (a leading v is fine; leave off the build number). Other lines, and 6.2 after 6.2.6, stay unverified.",
+    ["7.0.6", "7.0.0", "6.2.6", "6.2.0", "v7.0.6", "V6.2.6", "7.0.10"],
+    ["6.0.0", "6.2.7", "6.4.0", "7.2.0", "7.0", "7.0.0.1", "07.0.0", "7.0.01", "7.0.100", "7.0.0 build 1234"],
+    ["6.2", "7.0"],
+  ),
+  X(
+    "fortiswitch-ax-fixed",
+    String.raw`^[vV]?1\.0\.(?:\d|[1-9]\d)$`,
+    "Three-part release on the 1.0 line, for example 1.0.2 (a leading v is fine; leave off the build number). Other lines stay unverified.",
+    ["1.0.2", "1.0.1", "1.0.0", "v1.0.2", "V1.0.1", "1.0.10"],
+    ["1.1.0", "2.0.0", "7.4.4", "1.0", "1.0.0.1", "01.0.0", "1.0.01", "1.0.100", "1.0.0 build 1234"],
+    ["1.0"],
+  ),
+  X(
+    "fortiddos-f",
+    String.raw`^[vV]?(?:6\.4\.[0-2]|6\.5\.[01]|6\.6\.[0-3]|7\.[02]\.(?:\d|[1-9]\d))$`,
+    "Three-part release on the 6.4, 6.5, 6.6, 7.0 or 7.2 line, for example 7.2.3 (a leading v is fine; leave off the build number). Older lines, and releases after 6.4.2, 6.5.1 or 6.6.3, stay unverified.",
+    ["7.2.3", "7.2.0", "7.0.3", "6.6.3", "6.5.1", "6.4.2", "v7.2.3", "V7.0.2", "7.2.10"],
+    ["6.3.5", "6.2.3", "6.1.5", "5.5.1", "6.4.3", "6.5.2", "6.6.4", "7.4.0", "7.2", "7.2.0.1", "07.2.0", "7.2.01", "7.2.100", "7.2.0 build 1234"],
+    ["6.4", "6.5", "6.6", "7.0", "7.2"],
+  ),
+);
+
 const PATTERN_SLUGS = new Set(PATTERNS.map((c) => c.slug));
 const compiled = (c: PatternCase) => new RegExp(c.pattern);
 
@@ -923,9 +1049,9 @@ for (const c of PATTERNS.filter((c) => c.hint))
   });
 
 // P6 also holds the empty-on-purpose hints (6: Meraki MR left the list when it was held in U2.4e; the UniFi gateway products, Meraki MX and SonicOS got a hint); null or absent, as the lint rejects an empty string.
-test("P6: the 44 U2.4e products, QuMagie, QTS, FortiPortal, SMA 100, FortiWeb, FortiADC, SonicWall Email Security, Meraki MX, SonicOS, the 17 Ubiquiti ones, the 12 earlier ones, and the 11 audited Ubiquiti ones carry a pattern; the 26 held products carry none; 6 hints stay empty", () => {
-  assert.equal(PATTERNS.length, 93);
-  assert.equal(new Set(PATTERNS.map((c) => c.slug)).size, 93);
+test("P6: the 44 U2.4e products, QuMagie, QTS, FortiPortal, SMA 100, FortiWeb, FortiADC, SonicWall Email Security, Meraki MX, SonicOS, the 17 Ubiquiti ones, the 12 earlier ones, the 11 audited Ubiquiti ones, and the 13 audited Fortinet ones carry a pattern; the 26 held products carry none; 6 hints stay empty", () => {
+  assert.equal(PATTERNS.length, 106);
+  assert.equal(new Set(PATTERNS.map((c) => c.slug)).size, 106);
   assert.equal(HELD_NO_PATTERN.length, 26);
   for (const c of PATTERNS) assert.equal(typeof get(c.slug).version_pattern, "string", `${c.slug} has no pattern`);
   assert.equal(new Set(EMPTY_HINTS).size, 6);
@@ -1582,6 +1708,140 @@ for (const [id, entries, version] of [
 test("N6 evaluate: CVE-2023-50179 fortiadc 7.2.6 stays affected with the override row", () => {
   const [, entries] = FADC_OVERRIDDEN[1];
   assert.equal(fortiadcVerdict("CVE-2023-50179", entries, "7.2.6").status, "affected");
+});
+
+// 13 audited Fortinet products (2026-12-28) + fortios-6k7k hold: built from the real Fortinet-filed CNA entries.
+const fortiProduct = (product: string, ...items: string[]): CnaAffected[] => fw(...items).map((a) => ({ ...a, product }));
+const fortiVerdict = (
+  slug: string,
+  id: string,
+  entries: CnaAffected[],
+  version: string,
+  opts: { pattern?: string; override?: boolean } = {},
+) => {
+  const vp = opts.pattern ?? get(slug).version_pattern;
+  assert.equal(typeof vp, "string", `${slug} version_pattern not set`);
+  const override = opts.override ?? overridden(id, slug);
+  const normalized = entries.map((a) => normalizeEntry(a, { filedByVendor: true, override }));
+  return { accepted: new RegExp(vp as string).test(version), status: evaluate(normalized, { version, versionPattern: vp as string }).status };
+};
+const FWM_23667 = fortiProduct("FortiWebManager", "7.2.0", "7.0.0-7.0.4", "6.3.0", "6.2.3-6.2.4", "6.0.2");
+const FWLC_23439 = fortiProduct("FortiWLC", "8.6.0-8.6.7", "8.5.0-8.5.5", "8.4.4-8.4.8", "8.4.0-8.4.2");
+const FWLM_34990 = fortiProduct("FortiWLM", "8.6.0-8.6.5", "8.5.0-8.5.4");
+const FEX_64153 = fortiProduct("FortiExtender", "7.6.0-7.6.3", "7.4.0-7.4.7", "7.2.0-7.2.5", "7.0.0-7.0.5");
+const FAP_53680 = fortiProduct("FortiAP", "7.6.0-7.6.2", "7.4.0-7.4.5", "7.2.0-7.2.6", "7.0.0-7.0.7", "6.4.3-6.4.9");
+const FNAC_33300 = fortiProduct("FortiNAC", "9.4.0-9.4.3", "7.2.0-7.2.1");
+const FNAC_31488 = fortiProduct("FortiNAC", "9.4.0-9.4.3", "9.2.0-9.2.8", "9.1.0-9.1.10", "8.8.0-8.8.11", "8.7.0-8.7.6", "7.2.0-7.2.2");
+const FNACF_21741 = fortiProduct("FortiNAC-F", "7.6.0-7.6.5", "7.4.0-7.4.4", "7.2.0-7.2.9");
+const FWAN_26102 = fortiProduct("FortiWAN", "4.5.0-4.5.7", "4.4.0-4.4.1");
+const FAPW2_53680 = fortiProduct("FortiAP-W2", "7.4.0-7.4.4", "7.2.0-7.2.5", "7.0.0-7.0.8");
+const FAPS_26012 = fortiProduct("FortiAP-S", "6.4.0-6.4.9", "6.2.0-6.2.6");
+const FAPU_53680 = fortiProduct("FortiAP-U", "7.0.0-7.0.5", "6.2.0-6.2.6");
+const FSWAX_22627 = fortiProduct("FortiSwitchAXFixed", "1.0.0-1.0.1");
+const FDDOSF_45325 = fortiProduct("FortiDDoS-F", "7.0.0-7.0.2", "6.6.0-6.6.3", "6.5.0-6.5.1", "6.4.0-6.4.2", "6.3.0-6.3.5", "6.2.0-6.2.3", "6.1.0-6.1.5");
+const FDDOSF_27486 = fortiProduct("FortiDDoS-F", "6.5.0", "6.4.0-6.4.1", "6.3.0-6.3.4", "6.2.0-6.2.2", "6.1.0-6.1.5");
+for (const [slug, id, entries, version, accepted, want] of [
+  ["fortiwebmanager", "CVE-2024-23667", FWM_23667, "7.2.0", true, "affected"],
+  ["fortiwebmanager", "CVE-2024-23667", FWM_23667, "7.2.1", true, "not_affected"],
+  ["fortiwebmanager", "CVE-2024-23667", FWM_23667, "7.4.0", true, "not_affected"],
+  ["fortiwebmanager", "CVE-2024-23667", FWM_23667, "6.0.2", false, "unverified"],
+  ["fortiwlc", "CVE-2022-23439", FWLC_23439, "8.6.7", true, "affected"],
+  ["fortiwlc", "CVE-2022-23439", FWLC_23439, "8.6.8", true, "not_affected"],
+  ["fortiwlc", "CVE-2022-23439", FWLC_23439, "8.5.5", true, "affected"],
+  ["fortiwlc", "CVE-2022-23439", FWLC_23439, "8.5.6", false, "unverified"],
+  ["fortiwlc", "CVE-2022-23439", FWLC_23439, "8.4.3", false, "unverified"],
+  ["fortiwlm", "CVE-2023-34990", FWLM_34990, "8.6.5", true, "affected"],
+  ["fortiwlm", "CVE-2023-34990", FWLM_34990, "8.6.6", true, "not_affected"],
+  ["fortiwlm", "CVE-2023-34990", FWLM_34990, "8.4.0", false, "unverified"],
+  ["fortiextender", "CVE-2025-64153", FEX_64153, "7.6.3", true, "affected"],
+  ["fortiextender", "CVE-2025-64153", FEX_64153, "7.6.4", true, "not_affected"],
+  ["fortiextender", "CVE-2025-64153", FEX_64153, "7.2.5", true, "affected"],
+  ["fortiextender", "CVE-2025-64153", FEX_64153, "7.2.6", false, "unverified"],
+  ["fortiextender", "CVE-2025-64153", FEX_64153, "5.3.2", false, "unverified"],
+  ["fortiap", "CVE-2025-53680", FAP_53680, "7.6.2", true, "affected"],
+  ["fortiap", "CVE-2025-53680", FAP_53680, "7.6.3", true, "not_affected"],
+  ["fortiap", "CVE-2025-53680", FAP_53680, "7.0.7", true, "affected"],
+  ["fortiap", "CVE-2025-53680", FAP_53680, "7.0.8", false, "unverified"],
+  ["fortiap", "CVE-2025-53680", FAP_53680, "6.4.0", false, "unverified"],
+  ["fortinac", "CVE-2023-33300", FNAC_33300, "9.4.3", true, "affected"],
+  ["fortinac", "CVE-2023-33300", FNAC_33300, "9.4.4", true, "not_affected"],
+  ["fortinac", "CVE-2023-33300", FNAC_33300, "9.2.8", false, "unverified"],
+  ["fortinac-f", "CVE-2026-21741", FNACF_21741, "7.6.5", true, "affected"],
+  ["fortinac-f", "CVE-2026-21741", FNACF_21741, "7.6.6", true, "not_affected"],
+  ["fortinac-f", "CVE-2026-21741", FNACF_21741, "7.4.4", true, "affected"],
+  ["fortinac-f", "CVE-2026-21741", FNACF_21741, "7.4.5", false, "unverified"],
+  ["fortinac-f", "CVE-2026-21741", FNACF_21741, "7.2.10", false, "unverified"],
+  ["fortiwan", "CVE-2021-26102", FWAN_26102, "4.5.7", true, "affected"],
+  ["fortiwan", "CVE-2021-26102", FWAN_26102, "4.5.8", true, "not_affected"],
+  ["fortiwan", "CVE-2021-26102", FWAN_26102, "4.4.1", true, "affected"],
+  ["fortiwan", "CVE-2021-26102", FWAN_26102, "4.4.2", false, "unverified"],
+  ["fortiwan", "CVE-2021-26102", FWAN_26102, "4.3.1", false, "unverified"],
+  ["fortiap-w2", "CVE-2025-53680", FAPW2_53680, "7.4.4", true, "affected"],
+  ["fortiap-w2", "CVE-2025-53680", FAPW2_53680, "7.4.5", true, "not_affected"],
+  ["fortiap-w2", "CVE-2025-53680", FAPW2_53680, "7.2.6", false, "unverified"],
+  ["fortiap-w2", "CVE-2025-53680", FAPW2_53680, "6.4.10", false, "unverified"],
+  ["fortiap-s", "CVE-2024-26012", FAPS_26012, "6.4.9", true, "affected"],
+  ["fortiap-s", "CVE-2024-26012", FAPS_26012, "6.4.10", true, "not_affected"],
+  ["fortiap-s", "CVE-2024-26012", FAPS_26012, "6.2.6", true, "affected"],
+  ["fortiap-s", "CVE-2024-26012", FAPS_26012, "6.2.7", false, "unverified"],
+  ["fortiap-u", "CVE-2025-53680", FAPU_53680, "7.0.5", true, "affected"],
+  ["fortiap-u", "CVE-2025-53680", FAPU_53680, "7.0.6", true, "not_affected"],
+  ["fortiap-u", "CVE-2025-53680", FAPU_53680, "6.2.6", true, "affected"],
+  ["fortiap-u", "CVE-2025-53680", FAPU_53680, "6.2.7", false, "unverified"],
+  ["fortiswitch-ax-fixed", "CVE-2026-22627", FSWAX_22627, "1.0.1", true, "affected"],
+  ["fortiswitch-ax-fixed", "CVE-2026-22627", FSWAX_22627, "1.0.2", true, "not_affected"],
+  ["fortiswitch-ax-fixed", "CVE-2026-22627", FSWAX_22627, "7.4.4", false, "unverified"],
+  ["fortiddos-f", "CVE-2024-45325", FDDOSF_45325, "7.0.2", true, "affected"],
+  ["fortiddos-f", "CVE-2024-45325", FDDOSF_45325, "7.0.3", true, "not_affected"],
+  ["fortiddos-f", "CVE-2024-45325", FDDOSF_45325, "6.6.3", true, "affected"],
+  ["fortiddos-f", "CVE-2024-45325", FDDOSF_45325, "6.6.4", false, "unverified"],
+  ["fortiddos-f", "CVE-2022-27486", FDDOSF_27486, "6.3.5", false, "unverified"],
+] as const)
+  test(`N5 evaluate: ${id} ${slug} ${version} is ${want}${accepted ? "" : " (pattern rejects it)"}`, () => {
+    assert.equal(overridden(id, slug), false, "no override row");
+    const got = fortiVerdict(slug, id, entries, version);
+    assert.equal(got.accepted, accepted, `pattern ${accepted ? "accepts" : "rejects"} ${version}`);
+    assert.equal(got.status, want);
+  });
+// Why the train caps and rejections hold: under the generic Fortinet pattern each reads not_affected on a record that
+// omitted that train, had a gap in it, or called "all versions" of the train affected up to the cap.
+for (const [slug, id, entries, version] of [
+  ["fortiwlc", "CVE-2022-23439", FWLC_23439, "8.4.3"],
+  ["fortiwlc", "CVE-2022-23439", FWLC_23439, "8.5.6"],
+  ["fortiextender", "CVE-2025-64153", FEX_64153, "7.2.6"],
+  ["fortiap", "CVE-2025-53680", FAP_53680, "6.4.0"],
+  ["fortiap", "CVE-2025-53680", FAP_53680, "7.0.8"],
+  ["fortinac", "CVE-2023-33300", FNAC_33300, "9.2.8"],
+  ["fortinac-f", "CVE-2026-21741", FNACF_21741, "7.4.5"],
+  ["fortiwan", "CVE-2021-26102", FWAN_26102, "4.3.1"],
+  ["fortiwan", "CVE-2021-26102", FWAN_26102, "4.4.2"],
+  ["fortiap-w2", "CVE-2025-53680", FAPW2_53680, "6.4.10"],
+  ["fortiap-s", "CVE-2024-26012", FAPS_26012, "6.2.7"],
+  ["fortiap-u", "CVE-2025-53680", FAPU_53680, "6.2.7"],
+  ["fortiddos-f", "CVE-2022-27486", FDDOSF_27486, "6.3.5"],
+  ["fortiddos-f", "CVE-2024-45325", FDDOSF_45325, "6.6.4"],
+] as const)
+  test(`N5-why: ${id} ${slug} ${version} is not_affected under the generic Fortinet pattern, which the catalog pattern rejects`, () => {
+    assert.equal(overridden(id, slug), false, "no override row");
+    assert.equal(fortiVerdict(slug, id, entries, version, { pattern: FORTI }).status, "not_affected");
+    assert.equal(fortiVerdict(slug, id, entries, version).accepted, false);
+  });
+// FortiNAC override row: CVE-2024-31488's text calls 9.4.0-9.4.4 and 7.2.0-7.2.3 affected (solutions 9.4.5+, 7.2.4+),
+// while its CNA data stops at 9.4.3 and 7.2.2, so without the override 9.4.4 and 7.2.3 read not_affected.
+test("N6: the FortiNAC override row is CVE-2024-31488 in fortinet.json", () => {
+  const rows = fortinetOverrides.filter((r) => r.products.includes("fortinac"));
+  assert.deepEqual(rows.map((r) => r.cve_id), ["CVE-2024-31488"]);
+  assert.deepEqual(rows[0].products, ["fortinac"]);
+});
+for (const version of ["9.4.4", "7.2.3"])
+  test(`N6 evaluate: CVE-2024-31488 fortinac ${version} is unverified with the override row (not_affected without it)`, () => {
+    assert.equal(fortiVerdict("fortinac", "CVE-2024-31488", FNAC_31488, version, { override: false }).status, "not_affected");
+    const got = fortiVerdict("fortinac", "CVE-2024-31488", FNAC_31488, version);
+    assert.equal(got.accepted, true, `pattern accepts ${version}`);
+    assert.equal(got.status, "unverified");
+  });
+test("N6 evaluate: CVE-2024-31488 fortinac 9.4.3 stays affected with the override row", () => {
+  assert.equal(fortiVerdict("fortinac", "CVE-2024-31488", FNAC_31488, "9.4.3").status, "affected");
 });
 
 // SonicWall Email Security pins, built from the Email Security CNA data of real SonicWall-filed records (cvelistV5,
