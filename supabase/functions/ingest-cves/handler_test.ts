@@ -1380,3 +1380,26 @@ Deno.test("ST13 a stale copy in a later batch: the batches before it stay applie
   eq([storedIds(calls), store.cursor], [[ids[0], ids[2]], `${BIG_F}#2`], "the first batch is stored");
   eq([body.batches, body.stopped], [2, "stale"], "body");
 });
+
+Deno.test("ST14 a stale copy that fails validation is held too, then passed with both issues", async () => {
+  const { log, records, ids } = staleRun();
+  delete records[1].containers.cna.affected;
+  const held = fakeDeps({ log, records, cursor: LAST_F });
+  const body = await (await handle(req(SECRET), held.deps)).json();
+  eq([held.store.cursor, body.stopped, allIssues(held.calls)], [`${BIG_F}#1`, "stale", []], "held, no issue");
+  const { deps, calls, store } = fakeDeps({ log, records, store: held.store, ...atAge(60 * MIN) });
+  await handle(req(SECRET), deps);
+  eq([store.cursor, storedIds(calls), calls.apply[0].stats.invalid], [BIG_F, [ids[2]], 1], "passed, not stored");
+  eq(allIssues(calls), [OLDER, { ...OLDER, raw_value: "CNA container has no affected list" }], "both issues");
+});
+
+Deno.test("ST15 a stale rejected record is held; a 404 before it is reported once", async () => {
+  const { log, records } = staleRun();
+  records[1].cveMetadata.state = "REJECTED";
+  records[1].cveMetadata.dateRejected = STALE_AT;
+  records.shift(); // the first item's record: HTTP 404
+  const { deps, calls, store } = fakeDeps({ log, records, cursor: LAST_F });
+  await handle(req(SECRET), deps);
+  eq([store.cursor, storedIds(calls)], [`${BIG_F}#1`, []], "held before the rejected record");
+  eq([calls.apply[0].issues.map((i) => i.cve_id), calls.apply[0].stats.invalid], [[bigId(0)], 1], "the 404's issue only");
+});
