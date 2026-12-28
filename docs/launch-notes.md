@@ -1,7 +1,5 @@
 # Launch notes
 
-**Draft.** Ready for maintainer review and approval before publishing the launch announcement.
-
 Edge Watchlist tells you which published CVEs apply to the exact versions of the firewalls, VPN appliances, switches, access points and NAS devices you run. It is free, non-commercial and run by one maintainer.
 
 ## What it does
@@ -24,18 +22,19 @@ Sources: [README](../README.md) "How it works", D-22, D-34 and Q-02 in [DECISION
 
 ## What it covers
 
-CVE records for these vendors that were published on or after 1 January 2024, plus older ones in CISA's Known Exploited Vulnerabilities catalog. Older records are not checked. The [coverage page](https://edgewatchlist.com/coverage) shows the current window, how fresh the data is, and the per-vendor accuracy figures from the labelled set.
+CVE records for these vendors that were published on or after 1 January 2024, plus older ones in CISA's Known Exploited Vulnerabilities catalog. Older records are not checked. The [coverage page](https://edgewatchlist.com/coverage) shows the window, the date of the data when the site was last deployed, and the per-vendor accuracy figures from the labelled set.
 
 Sources: `coverage` in the published `index.json`, [ARCHITECTURE](ARCHITECTURE.md) section 3.4.
 
 ## Products that only give `unverified` today
 
-The tool needs a version pattern for a product before it can compare versions. Without one, every version is `unverified`. On 26 December 2026, 91 of the 173 products in the catalog had no pattern (82 had one, including all 6 SonicWall products and Cisco Meraki MX). These are the common ones without a pattern:
+The tool needs a version pattern for a product before it can compare versions. Without one, every version is `unverified`. On 28 December 2026, 91 of the 173 products in the catalog had no pattern (82 had one, including all 6 SonicWall products and Cisco Meraki MX). These are the common ones without a pattern:
 
 | Vendor | Common products with no pattern |
 |---|---|
 | Cisco | IOS, IOS XE, IOS XR, Meraki MR, FXOS, Wireless LAN Controller (AireOS), Catalyst SD-WAN Manager, Small Business RV routers |
 | Fortinet | FortiAP, FortiExtender, FortiNAC, FortiOS-6K7K |
+| Netgate | pfSense, when the inventory does not say CE or Plus |
 | QNAP | QuTS hero, QuTScloud, QES |
 | Ubiquiti | UniFi Access Points, UniFi Switches, UniFi Gateways, UniFi Security Gateway, UniFi Network Application |
 | WatchGuard | Fireware OS |
@@ -88,7 +87,7 @@ Sources: D-49 in [DECISIONS](DECISIONS.md), `packages/cli/test/fixtures/csv/expo
 ## Unsigned files
 
 - **The program is not code signed.** Windows SmartScreen and macOS Gatekeeper warn on first run, and Smart App Control on Windows 11 blocks it. Each release comes with checksums and a GitHub attestation that shows where it was built. Check both before you run it: [download and first run](cli-first-run.md).
-- **The published data is not signed.** The tool checks each data file against the hash in the index, and refuses an index older than the one it already has. This does not protect you if the host itself is compromised. Signing is planned after launch. A tool released before then cannot check signatures, so you will need to upgrade.
+- **The published data is not signed.** The tool checks each data file against the hash in the index, and the command line tool refuses an index older than the one it already has. This does not protect you if the host itself is compromised. Signing is planned after launch. A tool released before then cannot check signatures, so you will need to upgrade.
 
 Sources: [first-run guide](cli-first-run.md), D-51 and D-59 in [DECISIONS](DECISIONS.md), [CLI README](../packages/cli/README.md).
 

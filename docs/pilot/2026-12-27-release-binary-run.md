@@ -29,6 +29,26 @@ The labelled set run once with this tag's binary against the live published file
 - **Tally (`label -> CLI`):** `affected -> affected`: 98; `affected -> unverified`: 50; `not_affected -> not listed (not_listed, not_affected or missing)`: 36; `not_affected -> unverified`: 36; `not_affected -> affected`: 2.
 - **False positives (reported, not failed — same two as CI):** `CVE-2026-56128` (`pfsense-ce`) and `CVE-2026-67189` (`pfsense-plus`).
 
+## Synthetic inventory (sets G and M)
+
+An inventory generated from `catalog/vendors/*.json` (set G, `packages/cli/test/inventory/set-g.test.ts`). It was not run with the release binary: it runs in CI, on the CLI's source, with frozen CVE records. D-49 asks for the live binary run only for set A.
+
+| Field | Value |
+|---|---|
+| Commit | `b019957e77a5c45b71ad8b2a0393c168cff746fd` (the commit tagged `v0.1.0`) |
+| CI run | `51908701118` (2026-12-26, passed) |
+| Base rows | 459: 315 version examples, 1 placeholder version, 82 versions that fail the product's pattern, 61 end-of-life trains |
+| Rows run | 900 over 30 invented clients: each base row once, then repeats drawn with a fixed seed |
+
+The four set G tests check that:
+
+- every catalog product and every end-of-life train has a row;
+- each row gives exactly one device, with no warnings;
+- each device is `version_pattern_missing`, `version_pattern_failed` or checked, as the catalog's pattern says;
+- each end-of-life train row reads as end of life on that train.
+
+Set M (`set-m.test.ts`, same CI run, passed) runs sets A and G again with changes that must not move a verdict, such as row order, renamed clients and devices, extra columns and repeated rows.
+
 ## What these checks do not show
 
 - The catalog-generated inventory (set G) and the metamorphic relations (set M) have no verdict oracle. They show that nothing is dropped and that the expected `unverified` reasons appear; they do not show that a verdict is right.
