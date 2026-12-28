@@ -29,7 +29,7 @@ The order matters:
 6. Backfill the whole window.
 7. Call `ingest-kev` until the cursor in its answer ends in `|complete`. This also stores the pre-2024 records that KEV lists.
 8. Then call `ingest-epss` until its cursor ends in `|done`. That marks the day as done, so a record KEV pulls in afterwards has no score until the next day.
-9. Queue the publish, as `postgres`: `select ops.alias_reconcile()`, then `select ops.publish_bootstrap()`. The second queues every vendor file and the shared files.
+9. Queue the publish, as `postgres`: `select ops.alias_reconcile()`, then `select ops.publish_bootstrap()`. The second queues the vendor, signals, catalog and texts files; the worker then queues the safe versions and the index.
 10. Call `worker` until `public.jobs` has no `pending` or `running` row. A reply with `"claimed":0` is not enough: the worker also gives it while the publish lock is held or a job waits for its retry. A `failed` job has used up its attempts and more calls do not clear it: read its `last_error`, fix the cause and queue it again.
 11. Call `ingest-cves` until it answers `"stopped":"caught_up"`. Until then the data is only as new as the baseline, even though `last_ingest_at` looks fresh.
 12. Enable the schedules, except `collect-old-files`, which deletes files: for that one follow section 5 of `docs/ops/publish-release.md`.
