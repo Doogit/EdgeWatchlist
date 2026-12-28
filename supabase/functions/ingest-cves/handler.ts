@@ -11,7 +11,9 @@
 // (its own run row) unless nothing is pending ("caught_up"), the fetch deadline
 // cut the batch or BATCH_START_DEADLINE_MS has passed ("time"), CPU_BUDGET_MS
 // is used up, the deltaLog parse aside ("cpu"), one more batch could fetch past
-// MAX_FETCHED_PER_INVOCATION ("items"), or the lock is held elsewhere ("lock"). Any fetch or
+// MAX_FETCHED_PER_INVOCATION ("items"), the lock is held elsewhere ("lock"), or a
+// fetched record is older than its deltaLog item and is held for the next
+// invocation ("stale", see STALE_HOLD_MS). Any fetch or
 // deltaLog failure calls db.fail for that batch's run, leaves the cursor where
 // the batch before left it, and ends the invocation (500). A start RPC that
 // throws between batches is logged and ends the invocation (500, stopped
@@ -31,12 +33,14 @@ import {
   type IssueRow,
   LIMITS,
   MAX_DELTALOG_CHARS,
+  type ParseOutcome,
   parseCursor,
   parseRecord,
   pendingEntries,
   planBatch,
   type RecordRow,
   recordUrl,
+  type Slot,
 } from "./parse.ts";
 
 // Records fetched per batch (one run row). docs/research/deltalog-schema.md:
@@ -114,6 +118,15 @@ export const DEADLINE_MS = 55_000;
 export const FETCH_TIMEOUT_MS = 30_000; // one deltaLog or record fetch
 export const RPC_TIMEOUT_MS = 25_000; // one database call
 
+// A fetched record may be newer than its deltaLog item, never older; an older one
+// is a stale copy (2026-12-16: five records were served in the version before the
+// one the log named). It is held, with the cursor before it, so the next invocation
+// fetches it again, while the wall clock is within this of the fetchTime of the
+// entry that first lists it in the batch. After that the served copy is applied
+// with an invalid_record issue, so one bad record cannot stop ingest. The limit
+// counts both ways, so a fetchTime far in the future cannot hold ingest either.
+export const STALE_HOLD_MS = 60 * 60_000;
+
 // A 429 or 5xx is tried this many times in all, RETRY_DELAY_MS x attempt apart.
 const MAX_ATTEMPTS = 3;
 const RETRY_DELAY_MS = 1000;
@@ -132,6 +145,7 @@ export interface RunStats {
   refs_dropped: number;
   deadline_cut?: boolean; // the deadline stopped the run before the whole batch was fetched
   budget_cut?: boolean; // BATCH_TEXT_CHARS stopped new fetches; the rest goes to the next batch
+  held_cve?: string; // its fetched copy is older than its deltaLog item; the batch was cut before it
 }
 
 export interface ApplyArgs {
@@ -164,6 +178,7 @@ export interface Deps {
   maxFetched: number; // no new batch once maxItems more fetched records could pass this
   batchTextChars: number; // no new record fetch in a batch once its fetched text reaches this
   now(): number; // milliseconds, monotonic (performance.now in production)
+  wallNow(): number; // epoch milliseconds (Date.now in production)
   sleep(ms: number): Promise<void>;
 }
 
@@ -195,8 +210,16 @@ function pendingAt(entries: DeltaEntry[], cursor: string): DeltaEntry[] {
   });
 }
 
+// The record's own dateUpdated: null when it has no readable one. For an invalid record (it has
+// its own issue) only a date older than the item's, else undefined.
+function recordDate(o: ParseOutcome): string | null | undefined {
+  if (o.kind === "record") return o.row.record_updated_at;
+  if (o.kind === "out_of_scope") return o.dateMissing ? null : o.descoped.date_updated;
+  return o.staleAt;
+}
+
 type Run = { runId: number; cursor: string | null };
-type Stopped = "caught_up" | "time" | "cpu" | "items" | "lock";
+type Stopped = "caught_up" | "time" | "cpu" | "items" | "lock" | "stale";
 
 export async function handle(req: Request, deps: Deps): Promise<Response> {
   const denied = checkSecret(req, deps.secret);
@@ -234,7 +257,8 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     cpuUsed += done.stats.cpu_ms;
     fetchedTotal += done.stats.fetched;
     let stopped: Stopped;
-    if (done.caughtUp) stopped = "caught_up";
+    if (done.stats.held_cve !== undefined) stopped = "stale";
+    else if (done.caughtUp) stopped = "caught_up";
     else if (done.stats.deadline_cut || deps.now() - t0 >= deps.batchStartMs) stopped = "time";
     else if (cpuUsed - logCpu >= deps.cpuBudgetMs) stopped = "cpu";
     else if (fetchedTotal + deps.maxItems > deps.maxFetched) stopped = "items";
@@ -389,47 +413,67 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
         if (deps.now() >= deadline) stats.deadline_cut = true;
         else stats.budget_cut = true;
       }
-      const cursorTo = batch.cursorTo ?? run.cursor; // nothing pending: end the run without moving the cursor
-      if (cursorTo === null) throw new RunError("deltaLog has no entries to start from");
-      stats.entries = batch.entries;
-      stats.items = batch.items;
-      stats.invalid = batch.invalid.length;
-      stats.lag_seconds = lag(cursorTo);
 
       // Parse phase.
       const records: RecordRow[] = [];
       const descoped: DescopedRow[] = [];
-      const issues: IssueRow[] = [...batch.invalid];
-      for (const item of batch.fetch) {
+      const issues: IssueRow[] = [];
+      const recordIssue = (cveId: string, why: string) =>
+        issues.push({ kind: "invalid_record", cve_id: cveId, vendor_raw: "", product_raw: "", raw_value: why });
+      for (const [i, item] of batch.fetch.entries()) {
         const text = texts.get(item.cveId);
         if (text === undefined) throw new RunError(`record ${item.cveId} was not fetched`); // cutBatch keeps only fetched ids
-        stats.fetched++;
         if (text === null) {
           // A poison record: the deltaLog names it, but the repo has no file for it.
-          issues.push({ kind: "invalid_record", cve_id: item.cveId, vendor_raw: "", product_raw: "", raw_value: "record fetch returned HTTP 404" });
+          recordIssue(item.cveId, "record fetch returned HTTP 404");
           stats.invalid++;
           continue;
         }
         const o = await timedAsync(() => parseRecord(text, item, cat));
+        const date = recordDate(o);
+        const stale = typeof date === "string" && Date.parse(date) < Date.parse(item.upstreamAt);
+        if (stale) {
+          const slot = batch.slots.find((s) => !("invalid" in s.item) && s.item.cveId === item.cveId) as Slot; // every fetched id has one
+          const held = Math.abs(deps.wallNow() - fetchTimeOf(slot.cursorAfter)) < STALE_HOLD_MS;
+          deps.log(`ingest-cves: ${item.cveId} was served as of ${date}, older than its deltaLog item (${item.upstreamAt}); ${held ? "held" : "applied"}`);
+          if (held) {
+            const cut = cutBatch(batch, new Set(batch.fetch.slice(0, i).map((f) => f.cveId)));
+            if (cut === null && run.cursor === null) {
+              throw new RunError(`the record for ${item.cveId} is older than its deltaLog item, and there is no cursor to hold at`);
+            }
+            batch = cut ?? planBatch([], run.cursor, 1); // nothing before it: an empty batch
+            stats.held_cve = item.cveId;
+            break;
+          }
+          recordIssue(item.cveId, "record is older than its deltaLog item");
+        } else if (date === null) recordIssue(item.cveId, "record has no valid dateUpdated");
         for (const x of o.issues) issues.push(x); // a loop, not a spread: a long list must not overflow the stack
         if (o.kind === "record") {
           records.push(o.row);
           stats.stored++;
           stats.refs_dropped += o.refsDropped;
         } else if (o.kind === "out_of_scope") {
-          descoped.push(o.descoped);
+          if (!stale) descoped.push(o.descoped); // a descope deletes the stored entries: never on an old copy
           stats.out_of_scope++;
         } else {
           stats.invalid++;
         }
       }
 
+      const cursorTo = batch.cursorTo ?? run.cursor; // nothing pending, or the first item held: end the run without moving the cursor
+      if (cursorTo === null) throw new RunError("deltaLog has no entries to start from");
+      stats.entries = batch.entries;
+      stats.items = batch.items;
+      stats.fetched = batch.fetch.length;
+      stats.invalid += batch.invalid.length;
+      stats.lag_seconds = lag(cursorTo);
+
       await deps.db.apply({
         runId: run.runId,
         cursorFrom: run.cursor,
         cursorTo,
         records,
-        issues,
+        issues: [...batch.invalid, ...issues],
         changes: batch.changes,
         descoped,
         stats: done(),
