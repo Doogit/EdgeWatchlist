@@ -1,6 +1,6 @@
 // U4.5 acceptance: the sample watchlist as a CSV gives the pilot verdict counts (plan U4.5). The oracle
 // is packages/matcher/test/fixtures.test.ts, which pins the counts over the 402 real pilot records
-// (design cohort); the numbers below are copied from there by hand. The vendor files are built from the
+// (design cohort), and the proof table; the numbers below are copied from them. The vendor files are built from the
 // raw records through the matcher's normaliser and the real catalog (catalog/vendors/*.json), then
 // served to the CLI as a synced store, so the CLI's published-file reading (snake_case keys, product
 // slugs, catalog pattern and profile) is checked against real rule shapes, not only the 4 sample CVEs.
@@ -103,7 +103,8 @@ async function goldenStore() {
   return store;
 }
 
-// [vendor, product, version, [affected, not_affected, not_listed, unverified]] from fixtures.test.ts.
+// [vendor, product, version, [affected, not_affected, not_listed, unverified]] from fixtures.test.ts, and
+// for the last 7 rows from the proof table (docs/research/pilot-proof-results.md, section 2).
 const PINS: Array<[string, string, string, number[]]> = [
   ["Fortinet", "FortiOS", "7.4.8", [7, 3, 0, 0]],
   ["Fortinet", "FortiOS", "7.6.8", [1, 9, 0, 0]],
@@ -112,29 +113,29 @@ const PINS: Array<[string, string, string, number[]]> = [
   ["QNAP Systems Inc.", "File Station 5", "5.5.6.5242", [3, 0, 0, 0]],
   ["Netgate", "pfSense CE", "2.8.1", [17, 0, 0, 0]],
   ["Netgate", "pfSense Plus", "26.07.1", [0, 17, 0, 0]],
+  ["Fortinet", "FortiManager", "7.4.11", [35, 11, 0, 0]],
+  ["SonicWall", "SonicOS", "7.1.3-7015", [7, 0, 0, 0]],
+  ["SonicWall", "SonicOS", "7.3.4-7020", [0, 0, 7, 0]],
+  ["SonicWall", "SMA1000", "12.5.0-03100", [0, 0, 4, 0]],
+  ["Cisco", "Cisco Secure Firewall Threat Defense (FTD) Software", "7.2.5", [13, 0, 0, 0]],
+  ["Ubiquiti Inc", "airMAX M", "6.3.26", [0, 4, 0, 0]],
+  ["QNAP Systems Inc.", "Hybrid Backup Sync", "26.4.0.500", [2, 0, 0, 0]],
 ];
 
-// The other 13 of the sample watchlist's 20 rows are not pinned to the pilot counts, for two reasons.
-// Some have no catalog `version_pattern` (or the pattern fails on the version), so the CLI
-// makes the device `unverified` as a whole, counted once, where the matcher-only pilot counts run per
-// CVE under an any-version pattern. The others (FortiManager, SonicOS x3, SMA1000, FTD x2, Meraki MX, airMAX M, HBS) are checked,
-// and the pilot test has no pin for them under the real catalog. Pinned here: the device status and code.
+// The other 7 of the sample watchlist's 20 rows cannot be pinned to proof counts, for two reasons.
+// UniFi Access and Fireware OS x2 have proof counts, but no catalog `version_pattern`, so the CLI makes the
+// device `unverified` as a whole, counted once, where the matcher-only proof run counts per CVE under an
+// any-version pattern. FortiOS 7.6, SonicOS 6.5.4.15-117n, FTD 7.7.11 and Meraki MX have no row in the
+// proof table. Pinned here: the device status and code.
 const OTHER_ROWS: Array<[string, string, string, string, string | null]> = [
   // vendor, product, version, status, code
   ["Fortinet", "FortiOS", "7.6", "unverified", "version_pattern_failed"],
-  ["Fortinet", "FortiManager", "7.4.11", "checked", null],
-  ["SonicWall", "SonicOS", "7.1.3-7015", "checked", null],
-  ["SonicWall", "SonicOS", "7.3.4-7020", "checked", null],
   ["SonicWall", "SonicOS", "6.5.4.15-117n", "checked", null],
-  ["SonicWall", "SMA1000", "12.5.0-03100", "checked", null],
-  ["Cisco", "Cisco Secure Firewall Threat Defense (FTD) Software", "7.2.5", "checked", null],
   ["Cisco", "Cisco Secure Firewall Threat Defense (FTD) Software", "7.7.11", "checked", null],
   ["Cisco", "Cisco Meraki MX Firmware", "17.6", "checked", null],
   ["Ubiquiti Inc", "UniFi Access Application", "4.3.20", "unverified", "version_pattern_missing"],
-  ["Ubiquiti Inc", "airMAX M", "6.3.26", "checked", null], // patterned since the catalog change in #178
   ["WatchGuard", "Fireware OS", "12.11.2", "unverified", "version_pattern_missing"],
   ["WatchGuard", "Fireware OS", "2026.4", "unverified", "version_pattern_missing"],
-  ["QNAP Systems Inc.", "Hybrid Backup Sync", "26.4.0.500", "checked", null],
 ];
 
 Deno.test("U4.5 acceptance: the sample watchlist's other rows are device-unverified with a code, or checked, never dropped", async () => {
