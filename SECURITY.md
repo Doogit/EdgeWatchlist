@@ -20,4 +20,4 @@ Out of scope:
 
 ## Supported versions
 
-The project is in development and has no releases yet. Only `main` is supported.
+Only `main` and the latest release on the [releases page](https://github.com/Doogit/EdgeWatchlist/releases) are supported.

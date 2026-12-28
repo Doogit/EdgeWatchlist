@@ -2,7 +2,7 @@
 
 A web-based and CLI tool that tells MSPs and small organisations which vulnerabilities apply to the exact versions of the firewalls, VPN appliances, switches, access points and NAS devices they run.
 
-**Status (December 15, 2026):** in development, not ready for use. The matcher works and is tested against real CVE records. Ingestion of CVE, KEV and EPSS data runs on hourly scheduled chron jobs. Rules are not published yet, the hosted database is not publicly readable, and the CLI is in progress (its commands are stubs).
+**Status (December 28, 2026):** the data is published and refreshed on a schedule, the [web page](https://edgewatchlist.com/#/check) is live, and the CLI's commands (`sync`, `check`, `ack`, `safe-versions`) work. CLI binaries appear on the [releases page](https://github.com/Doogit/EdgeWatchlist/releases) as each release is published; see [download and first run](docs/cli-first-run.md). Many products still give only `unverified`. Read the [launch notes](docs/launch-notes.md) for what is covered, the known gaps and how accuracy was measured.
 
 ## Why
 
@@ -12,7 +12,7 @@ A web-based and CLI tool that tells MSPs and small organisations which vulnerabi
 
 ## How it works
 
-This is the design; parts of it are still being built. The server ingests CVE records and publishes normalised rules as static public files. Matching runs on your side: a single-binary CLI for MSPs (CSV or console input) and an in-browser page for small shops. Your inventory never leaves your machine. The CLI and the page fetch whole published files, never per-product queries, and send no telemetry.
+The server ingests CVE records and publishes normalised rules as static public files. Matching runs on your side: a single-binary CLI for MSPs (CSV input) and an in-browser page for small shops. Your inventory never leaves your machine. The CLI and the page fetch whole published files, never per-product queries, and send no telemetry.
 
 Each device and CVE pair gets one of four verdicts:
 
@@ -31,7 +31,9 @@ Anything the matcher cannot parse or compare is reported as `unverified`, never 
 |---|---|
 | `packages/matcher/` | Turns a CVE record's `affected` data into rules and decides whether a given version is affected. TypeScript, no runtime dependencies, runs offline |
 | `packages/display/` | Display helpers: end-of-life state, condition line, priority level. No verdicts |
-| `packages/cli/` | The CLI MSPs will run (in progress; its commands are stubs) |
+| `packages/cli/` | The CLI MSPs run. See [packages/cli/README.md](packages/cli/README.md) |
+| `apps/web/` | The website and in-browser check page |
+| `schemas/` | JSON schemas for the published files and the CLI's output |
 | `catalog/` | Vendors and products with the names filers actually use. CC0. See [catalog/README.md](catalog/README.md) |
 | `supabase/` | Database schema and the Edge Functions that ingest CVE, KEV and EPSS data |
 | `scripts/` | Backfill, ops check (every 4 hours) and repo policy checks, run in GitHub Actions |
