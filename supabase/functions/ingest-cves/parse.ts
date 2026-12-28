@@ -996,7 +996,7 @@ export async function parseRecord(text: string, item: DeltaItem, catalog: Catalo
   } catch {
     return invalid("record is not JSON");
   }
-  if (isObject(rec) && isObject(rec.cveMetadata)) date =normalizeUpstreamAt(rec.cveMetadata.dateUpdated);
+  if (isObject(rec) && isObject(rec.cveMetadata)) date = normalizeUpstreamAt(rec.cveMetadata.dateUpdated);
   // ADP containers are checked one by one in parseChecked (adpProblem); these checks cover the rest of the record.
   const core = isObject(rec) && isObject(rec.containers) ? { ...rec, containers: { ...rec.containers, adp: undefined } } : rec;
   // A record nested deeper than any real one could parse here and then fail its apply batch.
