@@ -1,3 +1,4 @@
+import { SiteFooter } from "../components/SiteFooter.tsx";
 import { PILOT_TEXT } from "../pilot.ts";
 import type { CoverageData, VendorAccuracy } from "./data.ts";
 
@@ -24,9 +25,30 @@ function accuracyCells(a: VendorAccuracy | null): [missed: string, unverified: s
 export function CoveragePage({ data }: { data: CoverageData }) {
   return (
     <>
-      <header>
+      <header className="site-header">
         <nav>
-          <a href="/">Edge Watchlist</a>
+          <a href="/" className="brand-link">
+            <svg className="brand-mark" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+              <circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" strokeWidth="1.5" opacity="0.45" />
+              <circle cx="10" cy="10" r="4.5" fill="none" stroke="currentColor" strokeWidth="1.5" opacity="0.75" />
+              <circle cx="10" cy="10" r="1.75" fill="currentColor" />
+            </svg>
+            Edge Watchlist
+          </a>
+          <div className="nav-links">
+            <a href="/#/check" className="nav-link">
+              Check devices
+            </a>
+            <a href="/coverage.html" className="nav-link is-active" aria-current="page">
+              Coverage
+            </a>
+          </div>
+          <div className="nav-meta">
+            <span className="freshness-pill">Data: {utc(data.lastIngestAt)}</span>
+            <a href="https://github.com/Doogit/EdgeWatchlist/releases" rel="noreferrer" className="nav-cli-link">
+              Releases
+            </a>
+          </div>
         </nav>
       </header>
       <main>
@@ -150,8 +172,7 @@ export function CoveragePage({ data }: { data: CoverageData }) {
               <code>npx tsx scripts/proof.ts stats fixtures/pilot-cves.json oct nov jul</code> (all 402 records parse)
             </li>
             <li>
-              <code>npx tsx scripts/proof.ts watch fixtures/pilot-cves.json scripts/sample-watchlist.json oct nov</code>{" "}
-              (the device counts)
+              <code>npx tsx scripts/proof.ts watch fixtures/pilot-cves.json scripts/sample-watchlist.json oct nov</code> (the device counts)
             </li>
           </ul>
           <p>
@@ -166,6 +187,7 @@ export function CoveragePage({ data }: { data: CoverageData }) {
           the site is deployed, so the checker's data can be newer.
         </p>
       </main>
+      <SiteFooter />
     </>
   );
 }

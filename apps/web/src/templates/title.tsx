@@ -22,21 +22,23 @@ export function Title({ id, cve, vendorNames, notices }: { id: string; cve: Obj 
   const updated = cve ? str(cve.updated_at) : null;
   const filedBy = cve ? str(cve.filed_by) : null;
   return (
-    <section data-testid="cve-title">
+    <section data-testid="cve-title" className="cve-header-card">
       <h1>{id}</h1>
-      {title && <p>{title}</p>}
-      {vendorNames.length > 0 && <p>Vendor: {vendorNames.join(", ")}</p>}
-      {(published || updated) && (
-        <p>
-          {published ? `Published ${published}.` : ""} {updated ? `Updated ${updated}.` : ""}
-        </p>
-      )}
-      {filedBy && (
-        <p>
-          Filed by {filedBy}
-          {cve?.filed_by_vendor === true ? ", the vendor." : "."}
-        </p>
-      )}
+      {title && <p className="cve-title-text">{title}</p>}
+      <div className="cve-meta-grid">
+        {vendorNames.length > 0 && <p>Vendor: {vendorNames.join(", ")}</p>}
+        {(published || updated) && (
+          <p>
+            {published ? `Published ${published}.` : ""} {updated ? `Updated ${updated}.` : ""}
+          </p>
+        )}
+        {filedBy && (
+          <p>
+            Filed by {filedBy}
+            {cve?.filed_by_vendor === true ? ", the vendor." : "."}
+          </p>
+        )}
+      </div>
       {notices}
     </section>
   );

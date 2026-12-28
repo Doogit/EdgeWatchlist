@@ -53,7 +53,17 @@ export function Signals({ input, dataDate }: { input: SignalsInput; dataDate: st
   return (
     <section data-testid="cve-signals">
       <h2>Signals</h2>
-      {shown ? shown.map((l) => <p key={l}>{l}</p>) : <p>{SIGNALS_NA}</p>}
+      {shown ? (
+        <div className="signals-grid">
+          {shown.map((l) => (
+            <p key={l} className={l.startsWith("In CISA KEV:") ? "signal-card signal-card-kev" : "signal-card"}>
+              {l}
+            </p>
+          ))}
+        </div>
+      ) : (
+        <p className="muted">{SIGNALS_NA}</p>
+      )}
     </section>
   );
 }
