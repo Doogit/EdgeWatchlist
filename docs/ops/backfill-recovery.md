@@ -5,11 +5,38 @@ The database holds only public data that can be rebuilt from cvelistV5 (D-38). S
 ## When to run it
 
 - First load of the coverage window (K-BACKFILL): `--from 2024-01-01 --to <yesterday>`.
-- The database was lost, reset or restored from nothing: run the migrations, seed the catalog (`seed.yml`), let `ingest-cves` run once, then backfill the whole window.
+- The database was lost, reset or restored from nothing: follow "Full rebuild" below. The backfill is one step of it.
 - The scheduled ingest was stopped longer than the deltaLog covers (about 30 days, `docs/research/deltalog-schema.md`), or `ingest_runs` shows a gap the ingest did not catch up: backfill the missing days.
 - A record you expect is missing and you want it reloaded: backfill the day it was published.
 
 It is safe to run more than once: a record already stored with the same content is left alone (same rows, same ids, no new jobs).
+
+## Full rebuild
+
+Checked in a local rebuild on 2026-12-28. The hosted parts (function deploys, Vault secrets, schedules) and the cutover have not been exercised (D-44).
+
+`seed.yml` and `backfill.yml` act on the project that the `supabase-prod` environment's secret and the `SUPABASE_URL` variable name, so for a new project change those first.
+
+The order matters:
+
+1. Apply the migrations. Every schedule they register starts disabled, `alias-reconcile` included.
+2. Set the function secret `EDGE_FUNCTION_SECRET`, and the Vault secrets `edge_function_secret` (the same value) and `edge_function_base_url` (the project URL). Turn off Auth sign-ups (D-58).
+3. Deploy the Edge Functions.
+4. Seed the catalog (`seed.yml`).
+5. Call `ingest-cves` once, so a cursor exists. An upstream 429 or 503 fails the call without setting one; call it again.
+6. Backfill the whole window.
+7. Call `ingest-kev` until the cursor in its answer ends in `|complete`. This also stores the pre-2024 records that KEV lists.
+8. Then call `ingest-epss`. An EPSS run marks its day as done, so a record KEV pulls in afterwards has no score until the next day.
+9. Queue the publish, as `postgres`: `select ops.alias_reconcile()`, then `select ops.publish_bootstrap()`. Nothing else queues the catalog and texts files on a new database.
+10. Call `worker` until no job is pending, running or failed. A reply with `"claimed":0` is not enough: the worker also gives it while the publish lock is held or a failed job waits for its retry.
+11. Call `ingest-cves` until it answers `"stopped":"caught_up"`. Until then the data is only as new as the baseline, even though `last_ingest_at` looks fresh.
+12. Enable the schedules.
+
+### Before moving users to the rebuilt project
+
+- **Withdrawn CVEs (known gap, D-44 2026-12-28).** The backfill does not store a withdrawn record that the database never held, so a CVE that was published as `withdrawn` is missing after a rebuild. That breaks the rule that a withdrawn CVE is never deleted (D-47). Compare the rebuilt files with the last saved copy of the published files, and stop if a withdrawn CVE is missing. Keep that copy outside Supabase: the public bucket is lost with the project.
+- **Raise `seq`.** A new database starts `seq` at 1, and the CLI refuses an index whose `seq` is lower than its local copy's, "refused as a possible rollback". Take the last known production `seq` and run, as `postgres`, `select setval('public.publish_seq', <last seq> + 1000)`, then `select public.publish_queue('publish_index', '{}'::jsonb, 'index')`. Run the worker and check that the new index has a higher `seq` than the old one. Not exercised yet.
+- **Going back has the same limit.** After users have synced from the new project, the old one's `seq` is too low for them. Raise it above the new one's in the same way before you point users back.
 
 ## Before you run it
 
