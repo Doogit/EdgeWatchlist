@@ -156,6 +156,44 @@ test.describe("with data", () => {
     }
   });
 
+  // The place is noted for a link to another route only, and used once; otherwise Back would go to the wrong one.
+  const used: [what: string, on: "CVE" | "check", use: (page: Page) => Promise<unknown>][] = [
+    ["a link that leaves the site's routes, on the CVE page", "CVE", (page) => page.getByRole("link", { name: "Coverage" }).click()],
+    ["Save list", "check", (page) => page.getByRole("button", { name: "Save list to a file" }).click()],
+    ["a link opened in a new tab", "check", (page) => page.getByRole("link", { name: "details" }).last().click({ modifiers: ["Control"] })],
+    ["nothing", "check", async () => {}],
+  ];
+  for (const [what, on, use] of used) {
+    test(`A4e. Back returns to the place left on /check after using ${what}`, async ({ page }) => {
+      await openList(page, Array.from({ length: 10 }, (_, i) => two[i % 2] as DeviceRow));
+      await page.setViewportSize({ width: 1280, height: 300 });
+      // These links would load another document or tab; only the click matters here.
+      await page.evaluate(() =>
+        window.addEventListener("click", (e) => (e.ctrlKey || (e.target as Element).closest('a[href="/coverage.html"]')) && e.preventDefault(), true),
+      );
+      const link = page.getByRole("link", { name: "details" }).last();
+      await link.focus();
+      let left = await page.evaluate(() => scrollY);
+      await page.keyboard.press("Enter");
+      await expect(heading(page)).toHaveText(/^CVE-/);
+      if (on === "CVE") await use(page);
+      await page.goBack();
+      await expect(heading(page)).toHaveText("Check your devices");
+      if (on === "check") {
+        await use(page);
+        left = 200;
+        await page.evaluate((y) => window.scrollTo(0, y), left);
+        await page.goForward();
+        await expect(heading(page)).toHaveText(/^CVE-/);
+        await page.goBack();
+        await expect(heading(page)).toHaveText("Check your devices");
+      }
+      await expect(heading(page)).toBeFocused();
+      await page.waitForTimeout(300);
+      expect(await page.evaluate(() => scrollY)).toBe(left);
+    });
+  }
+
   test("A4c. a lower-case CVE address opened directly takes no focus when it is replaced", async ({ page }) => {
     await page.goto(`/#/cve/${ID.toLowerCase()}`);
     await expect(page).toHaveURL(new RegExp(`${ID}$`));
