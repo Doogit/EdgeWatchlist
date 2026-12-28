@@ -28,7 +28,7 @@
 //       counts (fixtures.test.ts) and golden-verdicts.tsv stay as they are.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { readFileSync } from "node:fs";
 import { describe } from "../src/evaluate.ts";
 import { evaluate } from "./any-version.ts";
@@ -275,8 +275,8 @@ test("U2.9 N4: structured open-ended ranges ({version: '0', lessThanOrEqual}) ar
 // S1. Metamorphic: padding each bound independently with ".0" never changes a verdict.
 const S1_BASES = ["1", "2", "2.0", "2.3", "2.3.5", "3", "3.1", "3.1.0", "8.2.2-8015", "8.2.2-8015.1"];
 const S1_GRID = ["0.5", "1", "1.5", "2", "2.0.1", "2.2", "2.3", "2.3.0.5", "2.3.1", "2.3.5", "2.4", "3", "3.0.5", "3.1", "3.1.2", "4", "7.1.1", "8.2.2-8015", "8.2.2-8015.0.5", "8.2.3-8015", "9.0"];
-test("U2.9 S1: property: padding SonicWall 'and older' bounds with .0, each on its own, never changes a verdict", () => {
-  fc.assert(
+test("U2.9 S1: property: padding SonicWall 'and older' bounds with .0, each on its own, never changes a verdict", async () => {
+  await fc.assert(
     fc.property(
       fc.array(fc.tuple(fc.constantFrom(...S1_BASES), fc.integer({ min: 0, max: 2 })), { minLength: 2, maxLength: 4 }),
       fc.array(fc.integer({ min: 0, max: 2 }), { minLength: 4, maxLength: 4 }),

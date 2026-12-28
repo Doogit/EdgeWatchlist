@@ -55,6 +55,7 @@ async function update(ids: string[]): Promise<ApplyArgs> {
     maxFetched: 1000,
     batchTextChars: 8 * 1024 * 1024,
     now: () => performance.now(),
+    wallNow: () => Date.parse(NEW),
     sleep: () => Promise.resolve(),
   };
   const headers = new Headers({ "Content-Type": "application/json", [SECRET_HEADER]: SECRET });

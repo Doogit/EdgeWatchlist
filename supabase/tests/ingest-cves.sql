@@ -9,7 +9,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(92);
+select plan(96);
 
 -- ------------------------------------------------------------------ helpers
 
@@ -487,6 +487,18 @@ select is(pg_temp.snap(), replace((select s from t_snap_r8), '2026-12-01T00:00:0
   'R8d records, entries, jobs, publish_log and issues are unchanged; only the cursor moved');
 select is((select status from public.ingest_runs where id = (select id from t_run where k = 'r51')), 'ok',
   'R8e the run is ok');
+
+-- An empty batch whose cursor does not move (ingest-cves holds at a stale copy).
+insert into t_payload values ('b9', '{"records": [], "issues": [], "changes": [], "descoped": [], "stats": {"held_cve": "CVE-2026-900050"}}');
+create temp table t_snap_r9 as select pg_temp.snap() as s;
+select is(pg_temp.start_run('r52'), 'ok', 'R9 setup: run 52 starts');
+select is(pg_temp.apply('r52', '2026-12-02T00:00:00.000Z', '2026-12-02T00:00:00.000Z', 'b9'), 'ok',
+  'R9a an empty batch from the stored cursor to itself is accepted');
+select is(pg_temp.snap(), (select s from t_snap_r9), 'R9b it changes nothing, the cursor included');
+select is((select format('%s %s %s', r.status, r.stats->>'held_cve', (s.locked_until is null or s.locked_until <= now())::text)
+             from public.ingest_runs r, public.ingest_state s
+            where r.id = (select id from t_run where k = 'r52') and s.source = 'cvelist'),
+  'ok CVE-2026-900050 true', 'R9c the run is ok, keeps its stats and frees the lock');
 
 -- ------------------------------------------------ R6a expired lease takeover
 --

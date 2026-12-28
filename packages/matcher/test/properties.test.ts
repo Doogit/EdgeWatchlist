@@ -3,7 +3,7 @@
 // deterministic; to explore further, change SEED locally and turn any failure into a named case.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { compareVersions, isOrderable, normalizeForEquality } from "../src/compare.ts";
 import { evaluate } from "./any-version.ts";
 import { normalizeEntry } from "../src/normalize.ts";
@@ -197,12 +197,12 @@ function components(v: string): (number | string)[] {
 // ---------------------------------------------------------------------------------------------
 // (+) Version compare is a total order.
 
-test("property: compare is a total order (reflexive, antisymmetric, transitive) over orderable and pre-release versions", () => {
-  fc.assert(
+test("property: compare is a total order (reflexive, antisymmetric, transitive) over orderable and pre-release versions", async () => {
+  await fc.assert(
     fc.property(withPre, (a) => compareVersions(a, a) === 0),
     RUN,
   );
-  fc.assert(
+  await fc.assert(
     fc.property(withPre, withPre, (a, b) => {
       const ab = compareVersions(a, b);
       assert.ok([-1, 0, 1].includes(ab), `compare returned ${ab}`);
@@ -212,7 +212,7 @@ test("property: compare is a total order (reflexive, antisymmetric, transitive) 
     RUN,
   );
   // Any three versions can be put in an order the comparator agrees with on every pair.
-  fc.assert(
+  await fc.assert(
     fc.property(withPre, withPre, withPre, (a, b, c) => {
       const [x, y, z] = [a, b, c].sort(compareVersions);
       const ok = compareVersions(x, y) <= 0 && compareVersions(y, z) <= 0 && compareVersions(x, z) <= 0;
@@ -231,7 +231,7 @@ test("property: compare is a total order (reflexive, antisymmetric, transitive) 
       fc.tuple(preTag, sep, comp).map(([t, s, c]) => v + t + s + c),
       fc.tuple(sep, comp, preTag).map(([s, c, t]) => v + s + c + t),
     );
-  fc.assert(
+  await fc.assert(
     fc.property(
       withPre.chain((a) => grow(a).chain((b) => fc.tuple(fc.constant(a), fc.constant(b), fc.oneof(grow(a), grow(b))))),
       ([a, b, c]) => {
@@ -244,8 +244,8 @@ test("property: compare is a total order (reflexive, antisymmetric, transitive) 
   );
 });
 
-test("property: a pre-release sorts below its release and above the release before it", () => {
-  fc.assert(
+test("property: a pre-release sorts below its release and above the release before it", async () => {
+  await fc.assert(
     fc.property(orderable, preTag, (a, t) => {
       assert.equal(compareVersions(a + t, a), -1, `${a + t} vs ${a}`);
       assert.equal(compareVersions(a, a + t), 1, `${a} vs ${a + t}`);
@@ -253,7 +253,7 @@ test("property: a pre-release sorts below its release and above the release befo
     RUN,
   );
   // "2.8.0-rc1" is above "2.7.9": the tag only places it below its own release.
-  fc.assert(
+  await fc.assert(
     fc.property(orderable, preTag, (a, t) => {
       const parts = (a.match(/\d+/g) ?? []).map(Number);
       let i = parts.length - 1;
@@ -267,8 +267,8 @@ test("property: a pre-release sorts below its release and above the release befo
   );
 });
 
-test("property: compare equals zero exactly when the versions have the same components, trailing zeros aside", () => {
-  fc.assert(
+test("property: compare equals zero exactly when the versions have the same components, trailing zeros aside", async () => {
+  await fc.assert(
     fc.property(withPre, withPre, (a, b) => {
       const same = JSON.stringify(components(a)) === JSON.stringify(components(b));
       assert.equal(compareVersions(a, b) === 0, same, `${a} vs ${b}`);
@@ -276,7 +276,7 @@ test("property: compare equals zero exactly when the versions have the same comp
     RUN,
   );
   // Derived pairs hit the equal case far more often than independent ones.
-  fc.assert(
+  await fc.assert(
     fc.property(orderable, fc.integer({ min: 0, max: 3 }), sep, (a, zeros, s) => {
       const b = a + `${s}0`.repeat(zeros);
       assert.equal(compareVersions(a, b), 0, `${a} vs ${b}`);
@@ -285,8 +285,8 @@ test("property: compare equals zero exactly when the versions have the same comp
   );
 });
 
-test("property: numeric versions order like integer tuples padded with zeros", () => {
-  fc.assert(
+test("property: numeric versions order like integer tuples padded with zeros", async () => {
+  await fc.assert(
     fc.property(orderable, orderable, (a, b) => {
       assert.ok(isOrderable(a) && isOrderable(b));
       assert.equal(sign(compareVersions(a, b)), referenceNumeric(a, b), `${a} vs ${b}`);
@@ -314,8 +314,8 @@ test("regression record: compare is transitive across non pre-release letter suf
 // (+) Padding: "1.2" and "1.2.0" are the same version for every profile (compare.ts: missing trailing
 // components count as zero). Trains are not padded: "5.8.x" and "5.8.0.x" name different trains.
 
-test("property: padding an installed version with .0 never changes its verdict, in every profile's format", () => {
-  fc.assert(
+test("property: padding an installed version with .0 never changes its verdict, in every profile's format", async () => {
+  await fc.assert(
     fc.property(
       caseFor(),
       ([e, { core, d }]) => {
@@ -349,8 +349,8 @@ test("regression record: a train treats '7' and '7.0' alike", () => {
 // normalize.ts reads it so (an unspecified rule), while "0.0" is a real version.
 const placeholder = (s: Spec) => s.k === "exact" && s.v === "0";
 
-test("property: padding a rule's bounds with .0 never changes a verdict, in every profile's format", () => {
-  fc.assert(
+test("property: padding a rule's bounds with .0 never changes a verdict, in every profile's format", async () => {
+  await fc.assert(
     fc.property(
       caseFor(),
       ([e, { core, d }]) => {
@@ -532,9 +532,9 @@ const anyVersionString = (id: string) =>
     fc.string({ maxLength: 20 }),
   );
 
-test("property: normalise is idempotent (cleaning a cleaned version, equality form, verdict on a cleaned version)", () => {
+test("property: normalise is idempotent (cleaning a cleaned version, equality form, verdict on a cleaned version)", async () => {
   // Every profile's clean: cleaning its own output changes nothing.
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.constantFrom(...PROFILE_IDS).chain((id) => fc.tuple(fc.constant(id), anyVersionString(id))),
       ([id, s]) => {
@@ -545,7 +545,7 @@ test("property: normalise is idempotent (cleaning a cleaned version, equality fo
     ),
     { ...RUN, numRuns: 1000 },
   );
-  fc.assert(
+  await fc.assert(
     fc.property(fc.oneof(fc.string(), fc.constantFrom("3.3  Patch 2", " 14SU1 ", "9.3(7a)\t")), (s) => {
       const once = normalizeForEquality(s);
       assert.equal(normalizeForEquality(once), once, JSON.stringify(s));
@@ -553,7 +553,7 @@ test("property: normalise is idempotent (cleaning a cleaned version, equality fo
     RUN,
   );
   // Matching a version that has already been cleaned gives the same verdict as matching the raw one.
-  fc.assert(
+  await fc.assert(
     fc.property(
       caseFor(),
       ([e, { core, d }]) => {
@@ -565,7 +565,7 @@ test("property: normalise is idempotent (cleaning a cleaned version, equality fo
     RUN,
   );
   // normalizeEntry is pure: it leaves its input alone and gives the same rules every time.
-  fc.assert(
+  await fc.assert(
     fc.property(entrySpec(), (e) => {
       const entry = toEntry(e);
       const copy = structuredClone(entry);
@@ -586,8 +586,8 @@ const permutationOf = (n: number) =>
     { minLength: n, maxLength: n },
   );
 
-test("property: the order of a CVE's version statements, and of its entries, never changes a verdict", () => {
-  fc.assert(
+test("property: the order of a CVE's version statements, and of its entries, never changes a verdict", async () => {
+  await fc.assert(
     fc.property(
       caseFor().chain(([e, inst]) => fc.tuple(fc.constant(e), permutationOf(e.specs.length), fc.constant(inst))),
       ([e, order, { core, d }]) => {
@@ -597,7 +597,7 @@ test("property: the order of a CVE's version statements, and of its entries, nev
     ),
     { ...RUN, numRuns: 500 },
   );
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.constantFrom(...PROFILE_IDS).chain((id) =>
         installedFor(id).chain((inst) =>
@@ -649,8 +649,8 @@ const disjointFrom = (core: string): fc.Arbitrary<CnaVersion> => {
 };
 
 // Rule-level: added to the normalized rules, for every profile.
-test("property: a disjoint range rule never turns affected into anything else (normalized rules, every profile)", () => {
-  fc.assert(
+test("property: a disjoint range rule never turns affected into anything else (normalized rules, every profile)", async () => {
+  await fc.assert(
     fc.property(
       caseFor().chain(([e, inst]) => fc.tuple(fc.constant(e), fc.constant(inst), disjointFrom(inst.core), fc.boolean())),
       ([e, { core, d }, extra, first]) => {
@@ -667,7 +667,7 @@ test("property: a disjoint range rule never turns affected into anything else (n
   // Affected by the vendor's default: a disjoint statement listed as unaffected must not match, so the
   // default still decides. (An affected rule returns before unaffected hits are weighed, so this is
   // the case where a too-wide unaffected rule would show.)
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc
         .constantFrom(...PROFILE_IDS)
@@ -685,10 +685,10 @@ test("property: a disjoint range rule never turns affected into anything else (n
 // scoping: SonicWall's "hard" scopeTrains (profiles.ts, checked against SNWLID-2026-0014 and -0017)
 // deliberately ties each "X and older" statement to its release train once there are two of them, so
 // a new statement for another train can, by design, take an older version out of an existing one.
-test("property: a disjoint version statement never turns affected into anything else (CVE record, profiles without train scoping)", () => {
+test("property: a disjoint version statement never turns affected into anything else (CVE record, profiles without train scoping)", async () => {
   const ids = PROFILE_IDS.filter((id) => !profileById(id).scopeTrains);
   assert.ok(ids.length >= 6);
-  fc.assert(
+  await fc.assert(
     fc.property(
       caseFor(ids).chain(([e, inst]) => fc.tuple(fc.constant(e), fc.constant(inst), disjointFrom(inst.core), fc.boolean())),
       ([e, { core, d }, extra, first]) => {
@@ -733,7 +733,7 @@ const needsComparison = (norm: NormalizedEntry) => norm.rules.some((r) => r.stat
 // the oracles are the named tests in findings-1-4.test.ts.
 const hasNoDigit = (id: string, version: string) => !/\d/.test((profileById(id).clean ?? genericClean)(version).value);
 
-test("property: an installed version that cannot be compared is unverified (no digit: against any entry; otherwise against any rule that needs a comparison)", () => {
+test("property: an installed version that cannot be compared is unverified (no digit: against any entry; otherwise against any rule that needs a comparison)", async () => {
   const check = (e: EntrySpec, version: string) => {
     const norm = normalizeEntry(toEntry(e));
     const r = evaluate([norm], { version });
@@ -745,10 +745,10 @@ test("property: an installed version that cannot be compared is unverified (no d
     fc.pre(needsComparison(norm));
     assert.ok(allowedPast(r), `${e.id}: ${JSON.stringify(version)} -> ${r.status} (${r.reason})`);
   };
-  fc.assert(fc.property(entrySpec(), knownUnparseable, check), { ...RUN, numRuns: 500 });
+  await fc.assert(fc.property(entrySpec(), knownUnparseable, check), { ...RUN, numRuns: 500 });
   // Random strings: some are versions, so these are filtered by the matcher's own isOrderable; the
   // hand-picked ones above are the independent check.
-  fc.assert(
+  await fc.assert(
     fc.property(entrySpec(), fc.string({ maxLength: 16 }), (e, version) => {
       fc.pre(!isOrderable((profileById(e.id).clean ?? genericClean)(version).value));
       check(e, version);
@@ -757,8 +757,8 @@ test("property: an installed version that cannot be compared is unverified (no d
   );
 });
 
-test("property: a version statement that cannot be parsed makes every verdict it could decide unverified", () => {
-  fc.assert(
+test("property: a version statement that cannot be parsed makes every verdict it could decide unverified", async () => {
+  await fc.assert(
     fc.property(
       caseFor().chain(([e, inst]) =>
         fc.tuple(fc.constant(e), fc.constant(inst), junkStatement, fc.constantFrom("affected", "unknown", undefined)),
@@ -776,11 +776,11 @@ test("property: a version statement that cannot be parsed makes every verdict it
   );
 });
 
-test("property: arbitrary CVE text and installed strings never throw and give a known status", () => {
+test("property: arbitrary CVE text and installed strings never throw and give a known status", async () => {
   const STATUSES = new Set(["affected", "not_affected", "not_listed", "unverified"]);
   const str = fc.option(fc.string({ maxLength: 24 }), { nil: undefined });
   const cnaVersion = fc.record({ version: str, status: str, lessThan: str, lessThanOrEqual: str }, { requiredKeys: [] });
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.record({ vendor: fc.oneof(fc.constantFrom(...Object.values(VENDOR)), fc.string()), product: str, defaultStatus: str, versions: fc.option(fc.array(cnaVersion, { maxLength: 5 }), { nil: undefined }) }),
       fc.oneof(fc.string({ maxLength: 24 }), withPre),
@@ -799,8 +799,8 @@ test("vendor strings select the intended profiles", () => {
 });
 
 // The generators above are only as strong as their reach; this checks they produce what they claim.
-test("generators: every decorated installed version cleans to its orderable core", () => {
-  fc.assert(
+test("generators: every decorated installed version cleans to its orderable core", async () => {
+  await fc.assert(
     fc.property(
       fc.constantFrom(...PROFILE_IDS).chain((id) => fc.tuple(fc.constant(id), installedFor(id))),
       ([id, { core, d }]) => {

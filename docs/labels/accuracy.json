@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "generated_on": "2026-12-23",
+  "generated_on": "2026-12-28",
   "normalizer_version": "12",
   "labels_sha256": "1a11c0c5c868776f72eb97a5d1a724f8dbff7c0dcb87133382d719f78a4573c0",
   "skips_total": 28,
@@ -59,9 +59,9 @@
         "rate": 1
       },
       "catalog_coverage": {
-        "with_pattern": 18,
+        "with_pattern": 31,
         "products": 34,
-        "rate": 0.5294
+        "rate": 0.9118
       }
     },
     {
@@ -167,9 +167,9 @@
         "rate": 0.6552
       },
       "catalog_coverage": {
-        "with_pattern": 20,
+        "with_pattern": 31,
         "products": 38,
-        "rate": 0.5263
+        "rate": 0.8158
       }
     },
     {

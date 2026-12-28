@@ -54,6 +54,7 @@ Deno.serve((req) =>
     maxFetched: MAX_FETCHED_PER_INVOCATION,
     batchTextChars: BATCH_TEXT_CHARS,
     now: () => performance.now(),
+    wallNow: () => Date.now(),
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   }),
 );

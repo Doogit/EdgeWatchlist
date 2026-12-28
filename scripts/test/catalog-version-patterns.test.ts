@@ -294,6 +294,32 @@ const THIN = new Set([
   "airmax-m",
   "ltu-ptmp",
   "solarpoint-solarswitch",
+  // 11 audited Ubiquiti products (2026-12-28): no entries in pilot-cves.json.
+  "uisp-application",
+  "edgemax-edgeswitch",
+  "unifi-building-bridge",
+  "unifi-building-bridge-xg",
+  "unifi-device-bridge",
+  "unifi-switches",
+  "airfiber-af60",
+  "airfiber-af60-xg",
+  "unifi-usg-firmware",
+  "airmax-ac",
+  "unifi-lte-backup",
+  // 13 audited Fortinet products (2026-12-28): no entries in pilot-cves.json.
+  "fortiwebmanager",
+  "fortiwlc",
+  "fortiwlm",
+  "fortiextender",
+  "fortiap",
+  "fortinac",
+  "fortinac-f",
+  "fortiwan",
+  "fortiap-w2",
+  "fortiap-s",
+  "fortiap-u",
+  "fortiswitch-ax-fixed",
+  "fortiddos-f",
 ]);
 const X = (slug: string, pattern: string, hint: string, accept: string[], reject: string[], mentions: string[] = []): PatternCase => ({
   slug,
@@ -550,11 +576,11 @@ PATTERNS.push(
     ["3.10.7", "3.24.22"], ["3.24", "v3.24.22"]),
   X("unifi-protect-floodlight", UNIFI, "The Floodlight firmware version (for example 1.13.6)", ["1.13.6"], ["1.13", "1.13.6.1"]),
   // Devices show XM.v6.3.24 or v6.3.24; the pattern rejects those spellings, so they stay unverified. airMAX AC
-  // firmware (8.x, CVE-2026-21639 lists it beside airMAX M) has no product yet: the pattern caps the major at 6 so an
+  // firmware (8.x, CVE-2026-21639 lists it beside airMAX M) is a separate product: the pattern caps the major at 6 so an
   // AC version typed here is unverified, not cleared by the airMAX M ranges (r2 S1).
   X("airmax-m", AIRMAX_M,
-    "The airMAX M firmware version without the XM. or XW. prefix or the leading v (for example 6.3.26). airMAX AC (7.x or 8.x) and airFiber firmware are not covered",
-    ["6.3.24", "6.3.26", "5.6.15"], ["XM.v6.3.24", "v6.3.26", "6.3", "8.7.20", "7.0.0"], ["7.x", "8.x"]),
+    "The airMAX M firmware version without the XM. or XW. prefix or the leading v (for example 6.3.26). airMAX AC (7.x or 8.x) and airFiber 60 are separate products.",
+    ["6.3.24", "6.3.26", "5.6.15"], ["XM.v6.3.24", "v6.3.26", "6.3", "8.7.20", "7.0.0"], ["7.x", "8.x", "60"]),
   X("ltu-ptmp", UNIFI, "The LTU firmware version (for example 2.4.2)", ["2.4.2"], ["v2.4.2", "2.4"]),
   X("solarpoint-solarswitch", UNIFI, "The SolarPoint or SolarSwitch firmware version (for example 2.0.3)", ["2.0.3"], ["2.0", "v2.0.3"]),
   // UniFi Express (2026-12-19): records name 3.2.5 and 4.0.14 to 4.0.21. The major is capped at 4 (as airMAX M caps at 6)
@@ -587,6 +613,204 @@ PATTERNS.push({
   record: ["16.2", "17.10", "MX 18.211.2", "18.211.2", "MX 26.1.6", "18.107.12"],
   reject: ["MX18.211.2", "MX", "MX 18", "18", "18.211.2.1", "MR 33.1.2", "-16-2", ".16.6", "-3", "wired-18-211-2"],
 });
+
+// 11 audited Ubiquiti products (2026-12-28): every hosted CVE record and description verified against the published
+// vendor file and texts file. Each pattern caps its major version to the verified firmware line so cross-product or
+// out-of-line versions (such as UniFi Network 9.x/10.x or airMAX M 6.x) stay unverified instead of not_affected.
+PATTERNS.push(
+  X(
+    "uisp-application",
+    String.raw`^[12]\.\d{1,2}\.\d{1,3}$`,
+    "The UISP Application version (for example 2.4.220)",
+    ["2.4.220", "2.4.211", "1.7.5"],
+    ["2.4", "v2.4.220", "2.4.220.1", "3.0.0", "9.0.114"],
+  ),
+  X(
+    "edgemax-edgeswitch",
+    String.raw`^1\.\d{1,2}\.\d{1,3}$`,
+    "The EdgeSwitch firmware version without a leading v (for example 1.12.2)",
+    ["1.12.2", "1.11.1", "1.10.4"],
+    ["1.12", "v1.12.2", "1.12.2.1", "2.0.0", "9.0.114"],
+  ),
+  X(
+    "unifi-building-bridge",
+    String.raw`^[1-3]\.\d{1,2}\.\d{1,3}$`,
+    "The UniFi Building Bridge firmware version (for example 3.1.7)",
+    ["3.1.7", "3.1.5", "2.1.4"],
+    ["3.1", "v3.1.7", "3.1.7.1", "4.0.0", "9.0.114"],
+  ),
+  X(
+    "unifi-building-bridge-xg",
+    String.raw`^1\.\d{1,2}\.\d{1,3}$`,
+    "The UniFi Building Bridge XG firmware version (for example 1.2.3)",
+    ["1.2.3", "1.2.2"],
+    ["1.2", "v1.2.3", "1.2.3.1", "2.0.0", "9.0.114"],
+  ),
+  X(
+    "unifi-device-bridge",
+    String.raw`^1\.\d{1,2}\.\d{1,3}$`,
+    "The UniFi Device Bridge firmware version (for example 1.4.2)",
+    ["1.4.2", "1.4.1"],
+    ["1.4", "v1.4.2", "1.4.2.1", "2.0.0", "9.0.114"],
+  ),
+  X(
+    "unifi-switches",
+    String.raw`^[1-7]\.\d{1,2}\.\d{1,3}$`,
+    "The UniFi Switch firmware version (for example 6.6.61), not the UniFi Network application version",
+    ["6.6.61", "4.0.6", "7.0.50"],
+    ["6.6", "v6.6.61", "6.6.61.1", "8.0.0", "9.0.114"],
+  ),
+  X(
+    "airfiber-af60",
+    String.raw`^[12]\.\d{1,2}\.\d{1,3}$`,
+    "The airFiber 60 firmware version (for example 2.6.8)",
+    ["2.6.8", "2.6.7"],
+    ["2.6", "v2.6.8", "2.6.8.1", "3.0.0", "9.0.114"],
+    ["60"],
+  ),
+  X(
+    "airfiber-af60-xg",
+    String.raw`^1\.\d{1,2}\.\d{1,3}$`,
+    "The airFiber 60 XG firmware version (for example 1.2.3)",
+    ["1.2.3", "1.2.2"],
+    ["1.2", "v1.2.3", "1.2.3.1", "2.0.0", "9.0.114"],
+    ["60"],
+  ),
+  X(
+    "unifi-usg-firmware",
+    String.raw`^4\.\d{1,2}\.\d{1,3}$`,
+    "The UniFi Security Gateway (USG) firmware version (for example 4.4.34)",
+    ["4.4.34", "4.4.33", "4.4.57"],
+    ["4.4", "v4.4.34", "4.4.34.1", "3.9.0", "5.1.26", "9.0.114"],
+  ),
+  X(
+    "airmax-ac",
+    String.raw`^[78]\.\d{1,2}\.\d{1,3}$`,
+    "The airMAX AC firmware version without the WA. or XC. prefix or the leading v (for example 8.7.21). airMAX M (6.x) is a separate product.",
+    ["8.7.21", "8.7.20", "7.2.4"],
+    ["WA.v8.7.21", "v8.7.21", "8.7", "6.3.26", "9.0.0"],
+    ["6.x"],
+  ),
+  X(
+    "unifi-lte-backup",
+    String.raw`^[1-6]\.\d{1,2}\.\d{1,3}$`,
+    "The UniFi LTE Backup firmware version (for example 6.6.57)",
+    ["6.6.57", "6.6.56"],
+    ["6.6", "v6.6.57", "6.6.57.1", "7.0.0", "9.0.114"],
+  ),
+);
+
+// 13 audited Fortinet products (2026-12-28): every hosted CVE record and description verified against the published
+// fortinet vendor file and texts file. Every entry has defaultStatus unaffected, so each pattern restricts to verified
+// trains and caps any train covered by an "all versions" or EOL-without-fix record at the highest release its data
+// names. Five unverified_overrides rows cover solutions-vs-data gaps (FortiWLC CVE-2021-26093; FortiNAC CVE-2023-26206,
+// CVE-2024-31488; FortiExtender CVE-2025-46775, CVE-2025-46776). FortiOS-6K7K is explicitly held in HELD_NO_PATTERN.
+PATTERNS.push(
+  X(
+    "fortiwebmanager",
+    String.raw`^[vV]?(?:6\.3|7\.[024])\.(?:\d|[1-9]\d)$`,
+    "Three-part release on the 6.3, 7.0, 7.2 or 7.4 line, for example 7.2.1 (a leading v is fine; leave off the build number). Older or newer lines stay unverified.",
+    ["7.2.1", "7.2.0", "7.0.4", "6.3.0", "7.4.0", "v7.2.1", "V7.0.5"],
+    ["6.2.4", "6.2.0", "6.0.2", "6.1.0", "7.6.0", "7.2", "7.2.0.1", "07.2.0", "7.2.01", "7.2.100", "7.2.0 build 1234", "FortiWebManager 7.2.0"],
+    ["6.3", "7.0", "7.2", "7.4"],
+  ),
+  X(
+    "fortiwlc",
+    String.raw`^[vV]?(?:8\.5\.[0-5]|8\.6\.(?:\d|[1-9]\d))$`,
+    "Three-part release on the 8.5 or 8.6 line, for example 8.6.8 (a leading v is fine; leave off the build number). Older lines, and 8.5 after 8.5.5, stay unverified.",
+    ["8.6.8", "8.6.0", "8.5.0", "8.5.5", "v8.6.8", "V8.5.3", "8.6.10"],
+    ["8.4.8", "8.4.3", "8.3.3", "8.2.7", "8.5.6", "8.7.0", "9.0.0", "8.6", "8.6.0.1", "08.6.0", "8.6.01", "8.6.100", "8.6.0 build 1234"],
+    ["8.5", "8.6"],
+  ),
+  X(
+    "fortiwlm",
+    String.raw`^[vV]?8\.[56]\.(?:\d|[1-9]\d)$`,
+    "Three-part release on the 8.5 or 8.6 line, for example 8.6.6 (a leading v is fine; leave off the build number). Older or newer lines stay unverified.",
+    ["8.6.6", "8.6.0", "8.5.4", "8.5.5", "v8.6.6", "V8.5.0", "8.6.10"],
+    ["8.4.0", "8.7.0", "9.0.0", "8.6", "8.6.0.1", "08.6.0", "8.6.01", "8.6.100", "8.6.0 build 1234"],
+    ["8.5", "8.6"],
+  ),
+  X(
+    "fortiextender",
+    String.raw`^[vV]?(?:7\.[02]\.[0-5]|7\.[46]\.(?:\d|[1-9]\d))$`,
+    "Three-part release on the 7.0, 7.2, 7.4 or 7.6 line, for example 7.4.8 (a leading v is fine; leave off the build number). Older lines, and 7.0 or 7.2 after 7.0.5 or 7.2.5, stay unverified.",
+    ["7.4.8", "7.6.4", "7.0.5", "7.2.5", "7.0.0", "v7.4.8", "V7.6.1", "7.4.10"],
+    ["5.3.2", "4.2.6", "6.0.0", "7.0.6", "7.2.6", "7.8.0", "8.0.0", "7.4", "7.4.0.1", "07.4.0", "7.4.01", "7.4.100", "7.4.0 build 1234"],
+    ["7.0", "7.2", "7.4", "7.6"],
+  ),
+  X(
+    "fortiap",
+    String.raw`^[vV]?(?:7\.0\.[0-7]|7\.2\.[0-6]|7\.[46]\.(?:\d|[1-9]\d))$`,
+    "Three-part release on the 7.0, 7.2, 7.4 or 7.6 line, for example 7.4.6 (a leading v is fine; leave off the build number). Older lines, and 7.0 after 7.0.7 or 7.2 after 7.2.6, stay unverified.",
+    ["7.4.6", "7.6.3", "7.0.7", "7.2.6", "7.0.0", "v7.4.6", "V7.6.0", "7.4.10"],
+    ["6.4.9", "6.4.0", "6.2.6", "7.0.8", "7.2.7", "7.8.0", "8.0.0", "7.4", "7.4.0.1", "07.4.0", "7.4.01", "7.4.100", "7.4.0 build 1234"],
+    ["7.0", "7.2", "7.4", "7.6"],
+  ),
+  X(
+    "fortinac",
+    String.raw`^[vV]?(?:7\.2|9\.4)\.(?:\d|[1-9]\d)$`,
+    "Three-part release on the 7.2 or 9.4 line, for example 9.4.5 (a leading v is fine; leave off the build number). Other lines stay unverified.",
+    ["9.4.5", "9.4.0", "7.2.4", "7.2.0", "v9.4.5", "V7.2.1", "9.4.10"],
+    ["9.2.8", "9.1.10", "8.8.11", "8.7.6", "7.4.0", "7.6.0", "9.4", "9.4.0.1", "09.4.0", "9.4.01", "9.4.100", "9.4.0 build 1234"],
+    ["7.2", "9.4"],
+  ),
+  X(
+    "fortinac-f",
+    String.raw`^[vV]?(?:7\.2\.\d|7\.4\.[0-4]|7\.6\.(?:\d|[1-9]\d))$`,
+    "Three-part release on the 7.2, 7.4 or 7.6 line, for example 7.6.6 (a leading v is fine; leave off the build number). Older lines, and 7.2 after 7.2.9 or 7.4 after 7.4.4, stay unverified.",
+    ["7.6.6", "7.6.3", "7.4.4", "7.2.9", "7.2.0", "v7.6.6", "V7.4.0", "7.6.10"],
+    ["7.0.0", "7.2.10", "7.4.5", "7.8.0", "8.0.0", "9.4.5", "7.6", "7.6.0.1", "07.6.0", "7.6.01", "7.6.100", "7.6.0 build 1234"],
+    ["7.2", "7.4", "7.6"],
+  ),
+  X(
+    "fortiwan",
+    String.raw`^[vV]?(?:4\.4\.[01]|4\.5\.(?:\d|[1-9]\d))$`,
+    "Three-part release on the 4.4 or 4.5 line, for example 4.5.8 (a leading v is fine; leave off the build number). Older lines, and 4.4 after 4.4.1, stay unverified.",
+    ["4.5.8", "4.5.0", "4.4.1", "4.4.0", "v4.5.8", "V4.4.1", "4.5.10"],
+    ["4.3.1", "4.2.7", "4.1.3", "4.0.6", "4.4.2", "4.6.0", "5.0.0", "4.5", "4.5.0.1", "04.5.0", "4.5.01", "4.5.100", "4.5.0 build 1234"],
+    ["4.4", "4.5"],
+  ),
+  X(
+    "fortiap-w2",
+    String.raw`^[vV]?(?:7\.0\.[0-8]|7\.2\.[0-5]|7\.4\.(?:\d|[1-9]\d))$`,
+    "Three-part release on the 7.0, 7.2 or 7.4 line, for example 7.4.5 (a leading v is fine; leave off the build number). Older lines, and 7.0 after 7.0.8 or 7.2 after 7.2.5, stay unverified.",
+    ["7.4.5", "7.4.0", "7.2.5", "7.0.8", "7.0.0", "v7.4.5", "V7.2.3", "7.4.10"],
+    ["6.4.10", "6.2.6", "7.0.9", "7.2.6", "7.6.0", "8.0.0", "7.4", "7.4.0.1", "07.4.0", "7.4.01", "7.4.100", "7.4.0 build 1234"],
+    ["7.0", "7.2", "7.4"],
+  ),
+  X(
+    "fortiap-s",
+    String.raw`^[vV]?(?:6\.2\.[0-6]|6\.4\.(?:\d|[1-9]\d))$`,
+    "Three-part release on the 6.2 or 6.4 line, for example 6.4.10 (a leading v is fine; leave off the build number). Older lines, and 6.2 after 6.2.6, stay unverified.",
+    ["6.4.10", "6.4.0", "6.2.6", "6.2.0", "v6.4.10", "V6.2.6"],
+    ["6.0.0", "6.2.7", "7.0.0", "6.4", "6.4.0.1", "06.4.0", "6.4.01", "6.4.100", "6.4.0 build 1234"],
+    ["6.2", "6.4"],
+  ),
+  X(
+    "fortiap-u",
+    String.raw`^[vV]?(?:6\.2\.[0-6]|7\.0\.(?:\d|[1-9]\d))$`,
+    "Three-part release on the 6.2 or 7.0 line, for example 7.0.6 (a leading v is fine; leave off the build number). Other lines, and 6.2 after 6.2.6, stay unverified.",
+    ["7.0.6", "7.0.0", "6.2.6", "6.2.0", "v7.0.6", "V6.2.6", "7.0.10"],
+    ["6.0.0", "6.2.7", "6.4.0", "7.2.0", "7.0", "7.0.0.1", "07.0.0", "7.0.01", "7.0.100", "7.0.0 build 1234"],
+    ["6.2", "7.0"],
+  ),
+  X(
+    "fortiswitch-ax-fixed",
+    String.raw`^[vV]?1\.0\.(?:\d|[1-9]\d)$`,
+    "Three-part release on the 1.0 line, for example 1.0.2 (a leading v is fine; leave off the build number). Other lines stay unverified.",
+    ["1.0.2", "1.0.1", "1.0.0", "v1.0.2", "V1.0.1", "1.0.10"],
+    ["1.1.0", "2.0.0", "7.4.4", "1.0", "1.0.0.1", "01.0.0", "1.0.01", "1.0.100", "1.0.0 build 1234"],
+    ["1.0"],
+  ),
+  X(
+    "fortiddos-f",
+    String.raw`^[vV]?(?:6\.4\.[0-2]|6\.5\.[01]|6\.6\.[0-3]|7\.[02]\.(?:\d|[1-9]\d))$`,
+    "Three-part release on the 6.4, 6.5, 6.6, 7.0 or 7.2 line, for example 7.2.3 (a leading v is fine; leave off the build number). Older lines, and releases after 6.4.2, 6.5.1 or 6.6.3, stay unverified.",
+    ["7.2.3", "7.2.0", "7.0.3", "6.6.3", "6.5.1", "6.4.2", "v7.2.3", "V7.0.2", "7.2.10"],
+    ["6.3.5", "6.2.3", "6.1.5", "5.5.1", "6.4.3", "6.5.2", "6.6.4", "7.4.0", "7.2", "7.2.0.1", "07.2.0", "7.2.01", "7.2.100", "7.2.0 build 1234"],
+    ["6.4", "6.5", "6.6", "7.0", "7.2"],
+  ),
+);
 
 const PATTERN_SLUGS = new Set(PATTERNS.map((c) => c.slug));
 const compiled = (c: PatternCase) => new RegExp(c.pattern);
@@ -763,6 +987,11 @@ for (const c of PATTERNS) if (c.hint) HINTS[c.slug] = c.hint;
 // - cisco-data-center-network-manager: records skip builds that sibling records list (CVE-2024-20281 lists 12.1.1e but
 //   not 12.1.1 or 12.1.1p) and mix spellings for one line (12.1(1) and 12.1.1, 11.5(3a), 10.3(1)R(1)), so an unlisted
 //   affected build gives not_listed (the cisco-nexus-dashboard family).
+// Held after the 2026-12-28 Fortinet audit:
+// - fortios-6k7k: both hosted records (CVE-2023-25610 and CVE-2023-27997) list sparse exact releases and gapped ranges
+//   (e.g. 6.4.2, 6.4.6, 6.4.8, 6.4.10, 6.4.12; 7.0.5, 7.0.10) under defaultStatus unaffected while CVE-2023-25610's text
+//   calls 6.4.0-6.4.10 and 6.2.0-6.2.10 and below affected and CVE-2023-27997's solutions name 7.0.12+ and 6.2.15+, so
+//   unlisted versions such as 6.4.9, 6.2.8 and 7.0.6 would read not_affected (pinned below).
 // Fireware OS is held too (see N2b).
 // NAMED in catalog-no-pattern.test.ts (U2.5, NP4) mirrors this list: releasing a hold edits both.
 const HELD_NO_PATTERN = [
@@ -792,6 +1021,7 @@ const HELD_NO_PATTERN = [
   "photo-station",
   "cisco-secure-email-and-web-manager",
   "cisco-data-center-network-manager",
+  "fortios-6k7k",
 ];
 const EMPTY_HINTS = [
   "fortiproxy",
@@ -825,10 +1055,10 @@ for (const c of PATTERNS.filter((c) => c.hint))
   });
 
 // P6 also holds the empty-on-purpose hints (6: Meraki MR left the list when it was held in U2.4e; the UniFi gateway products, Meraki MX and SonicOS got a hint); null or absent, as the lint rejects an empty string.
-test("P6: the 44 U2.4e products, QuMagie, QTS, FortiPortal, SMA 100, FortiWeb, FortiADC, SonicWall Email Security, Meraki MX, SonicOS, the 17 Ubiquiti ones and the 12 earlier ones carry a pattern; the 26 held products carry none; 6 hints stay empty", () => {
-  assert.equal(PATTERNS.length, 82);
-  assert.equal(new Set(PATTERNS.map((c) => c.slug)).size, 82);
-  assert.equal(HELD_NO_PATTERN.length, 26);
+test("P6: the 44 U2.4e products, QuMagie, QTS, FortiPortal, SMA 100, FortiWeb, FortiADC, SonicWall Email Security, Meraki MX, SonicOS, the 17 Ubiquiti ones, the 12 earlier ones, the 11 audited Ubiquiti ones, and the 13 audited Fortinet ones carry a pattern; the 27 held products carry none; 6 hints stay empty", () => {
+  assert.equal(PATTERNS.length, 106);
+  assert.equal(new Set(PATTERNS.map((c) => c.slug)).size, 106);
+  assert.equal(HELD_NO_PATTERN.length, 27);
   for (const c of PATTERNS) assert.equal(typeof get(c.slug).version_pattern, "string", `${c.slug} has no pattern`);
   assert.equal(new Set(EMPTY_HINTS).size, 6);
   for (const slug of EMPTY_HINTS) assert.ok(get(slug).version_hint == null, `${slug} hint should be empty`);
@@ -981,8 +1211,8 @@ for (const [id, entries, slug, version, want] of [
     assert.ok(new RegExp(vp as string).test(version), `pattern accepts ${version}`);
     assert.equal(verdictOf([...entries], slug, version), want);
   });
-// CVE-2026-21639 lists airMAX M 0 to < 6.3.24 beside airMAX AC 0 to < 8.7.21 (no catalog product yet). An AC version
-// typed for airMAX M must be unverified, not cleared by the M range (r2 S1).
+// CVE-2026-21639 lists airMAX M 0 to < 6.3.24 beside airMAX AC 0 to < 8.7.21 (separate product airmax-ac). An AC
+// version typed for airMAX M must be unverified, not cleared by the M range (r2 S1).
 const AIRMAX_21639 = [ubnt("airMAX M", { version: "0", lessThan: "6.3.24" })];
 test("N5 evaluate: CVE-2026-21639 airmax-m 8.7.20 (an airMAX AC version) is unverified", () => {
   assert.equal(verdictOf([...AIRMAX_21639], "airmax-m", "8.7.20"), "unverified");
@@ -1053,6 +1283,84 @@ for (const [version, want] of [
   test(`N5-why: CVE-2026-77544 unifi-express ${version} is ${want} under an any-version pattern, so the catalog pattern rejects it`, () => {
     assert.equal(evaluate(EXPRESS_77544.map((a) => normalizeEntry(a)), { version, versionPattern: ANY }).status, want);
     assert.equal(new RegExp(get("unifi-express").version_pattern as string).test(version), false);
+  });
+
+// 11 audited Ubiquiti products (2026-12-28): real-record evaluation pins from the hosted Ubiquiti vendor file.
+const UISP_27216 = [ubnt("UISP Application", { version: "2.4.220", lessThan: "2.4.220" })];
+const EDGESWITCH_77532 = [ubnt("EdgeMAX EdgeSwitch", { version: "0", lessThan: "1.12.2" })];
+const EDGESWITCH_48978 = [ubnt("EdgeMAX EdgeSwitch", { version: "1.11.1", lessThan: "1.11.1" })];
+const UBB_21638 = [ubnt("UniFi Building Bridge", { version: "0", lessThan: "3.1.7" })];
+const UBB_XG_21638 = [ubnt("UniFi Building Bridge XG", { version: "0", lessThan: "1.2.3" })];
+const UDB_21638 = [ubnt("UniFi Device Bridge", { version: "0", lessThan: "1.4.2" })];
+const USW_25651 = [ubnt("UniFi Switches", { version: "0", lessThan: "4.0.6" })];
+const USW_22054 = [ubnt("UniFi Switches", { version: "6.6.61", lessThan: "6.6.61" })];
+const AF60_21639 = [ubnt("airFiber 60", { version: "0", lessThan: "2.6.8" })];
+const AF60_XG_21639 = [ubnt("airFiber 60 XG", { version: "0", lessThan: "1.2.3" })];
+const USG_25651 = [ubnt("UniFi Security Gateway (USG)", { version: "0", lessThan: "4.4.34" })];
+const AIRMAX_AC_21639 = [ubnt("airMAX AC", { version: "0", lessThan: "8.7.21" })];
+const LTE_22054 = [ubnt("UniFi LTE Backup", { version: "6.6.57", lessThan: "6.6.57" })];
+for (const [id, entries, slug, version, accepted, want] of [
+  ["CVE-2025-27216", UISP_27216, "uisp-application", "2.4.219", true, "affected"],
+  ["CVE-2025-27216", UISP_27216, "uisp-application", "2.4.220", true, "unverified"],
+  ["CVE-2025-27216", UISP_27216, "uisp-application", "3.0.0", false, "unverified"],
+  ["CVE-2026-77532", EDGESWITCH_77532, "edgemax-edgeswitch", "1.12.1", true, "affected"],
+  ["CVE-2026-77532", EDGESWITCH_77532, "edgemax-edgeswitch", "1.12.2", true, "not_affected"],
+  ["CVE-2026-77532", EDGESWITCH_77532, "edgemax-edgeswitch", "2.0.0", false, "unverified"],
+  ["CVE-2025-48978", EDGESWITCH_48978, "edgemax-edgeswitch", "1.11.0", true, "affected"],
+  ["CVE-2025-48978", EDGESWITCH_48978, "edgemax-edgeswitch", "1.11.1", true, "unverified"],
+  ["CVE-2026-21638", UBB_21638, "unifi-building-bridge", "3.1.5", true, "affected"],
+  ["CVE-2026-21638", UBB_21638, "unifi-building-bridge", "3.1.7", true, "not_affected"],
+  ["CVE-2026-21638", UBB_21638, "unifi-building-bridge", "4.0.0", false, "unverified"],
+  ["CVE-2026-21638", UBB_XG_21638, "unifi-building-bridge-xg", "1.2.2", true, "affected"],
+  ["CVE-2026-21638", UBB_XG_21638, "unifi-building-bridge-xg", "1.2.3", true, "not_affected"],
+  ["CVE-2026-21638", UBB_XG_21638, "unifi-building-bridge-xg", "2.0.0", false, "unverified"],
+  ["CVE-2026-21638", UDB_21638, "unifi-device-bridge", "1.4.1", true, "affected"],
+  ["CVE-2026-21638", UDB_21638, "unifi-device-bridge", "1.4.2", true, "not_affected"],
+  ["CVE-2026-21638", UDB_21638, "unifi-device-bridge", "2.0.0", false, "unverified"],
+  ["CVE-2019-25651", USW_25651, "unifi-switches", "4.0.5", true, "affected"],
+  ["CVE-2019-25651", USW_25651, "unifi-switches", "4.0.6", true, "not_affected"],
+  ["CVE-2019-25651", USW_25651, "unifi-switches", "9.0.114", false, "unverified"],
+  ["CVE-2024-22054", USW_22054, "unifi-switches", "6.6.60", true, "affected"],
+  ["CVE-2024-22054", USW_22054, "unifi-switches", "6.6.61", true, "unverified"],
+  ["CVE-2026-21639", AF60_21639, "airfiber-af60", "2.6.7", true, "affected"],
+  ["CVE-2026-21639", AF60_21639, "airfiber-af60", "2.6.8", true, "not_affected"],
+  ["CVE-2026-21639", AF60_21639, "airfiber-af60", "3.0.0", false, "unverified"],
+  ["CVE-2026-21639", AF60_XG_21639, "airfiber-af60-xg", "1.2.2", true, "affected"],
+  ["CVE-2026-21639", AF60_XG_21639, "airfiber-af60-xg", "1.2.3", true, "not_affected"],
+  ["CVE-2026-21639", AF60_XG_21639, "airfiber-af60-xg", "2.0.0", false, "unverified"],
+  ["CVE-2019-25651", USG_25651, "unifi-usg-firmware", "4.4.33", true, "affected"],
+  ["CVE-2019-25651", USG_25651, "unifi-usg-firmware", "4.4.34", true, "not_affected"],
+  ["CVE-2019-25651", USG_25651, "unifi-usg-firmware", "5.1.26", false, "unverified"],
+  ["CVE-2026-21639", AIRMAX_AC_21639, "airmax-ac", "8.7.20", true, "affected"],
+  ["CVE-2026-21639", AIRMAX_AC_21639, "airmax-ac", "8.7.21", true, "not_affected"],
+  ["CVE-2026-21639", AIRMAX_AC_21639, "airmax-ac", "6.3.26", false, "unverified"],
+  ["CVE-2024-22054", LTE_22054, "unifi-lte-backup", "6.6.56", true, "affected"],
+  ["CVE-2024-22054", LTE_22054, "unifi-lte-backup", "6.6.57", true, "unverified"],
+  ["CVE-2024-22054", LTE_22054, "unifi-lte-backup", "7.0.0", false, "unverified"],
+] as const)
+  test(`N5 evaluate: ${id} ${slug} ${version} is ${want}${accepted ? "" : " (pattern rejects it)"}`, () => {
+    const vp = get(slug).version_pattern;
+    assert.equal(typeof vp, "string", "version_pattern not set");
+    assert.equal(new RegExp(vp as string).test(version), accepted, `pattern ${accepted ? "accepts" : "rejects"} ${version}`);
+    assert.equal(verdictOf([...entries], slug, version), want);
+  });
+// Why each major version is capped: under the uncapped UniFi pattern, out-of-line or cross-product versions read not_affected.
+for (const [id, entries, slug, version] of [
+  ["CVE-2026-77532", EDGESWITCH_77532, "edgemax-edgeswitch", "2.0.0"],
+  ["CVE-2026-21638", UBB_21638, "unifi-building-bridge", "4.0.0"],
+  ["CVE-2026-21638", UBB_XG_21638, "unifi-building-bridge-xg", "2.0.0"],
+  ["CVE-2026-21638", UDB_21638, "unifi-device-bridge", "2.0.0"],
+  ["CVE-2019-25651", USW_25651, "unifi-switches", "9.0.114"],
+  ["CVE-2026-21639", AF60_21639, "airfiber-af60", "3.0.0"],
+  ["CVE-2026-21639", AF60_XG_21639, "airfiber-af60-xg", "2.0.0"],
+  ["CVE-2019-25651", USG_25651, "unifi-usg-firmware", "5.1.26"],
+  ["CVE-2026-21639", AIRMAX_AC_21639, "airmax-ac", "9.0.0"],
+] as const)
+  test(`N5-why: ${id} ${slug} ${version} is not_affected under the UniFi pattern, which the catalog pattern rejects`, () => {
+    assert.equal(evaluate(entries.map((a) => normalizeEntry(a)), { version, versionPattern: UNIFI }).status, "not_affected");
+    const vp = get(slug).version_pattern;
+    assert.equal(typeof vp, "string", "version_pattern not set");
+    assert.equal(new RegExp(vp as string).test(version), false);
   });
 
 // QTS pins on real QNAP-filed records (qts-cves.json, copied from the hosted records; CVE data is parsed, never run).
@@ -1407,6 +1715,166 @@ test("N6 evaluate: CVE-2023-50179 fortiadc 7.2.6 stays affected with the overrid
   const [, entries] = FADC_OVERRIDDEN[1];
   assert.equal(fortiadcVerdict("CVE-2023-50179", entries, "7.2.6").status, "affected");
 });
+
+// 13 audited Fortinet products (2026-12-28) + fortios-6k7k hold: built from the real Fortinet-filed CNA entries.
+const fortiProduct = (product: string, ...items: string[]): CnaAffected[] => fw(...items).map((a) => ({ ...a, product }));
+const fortiVerdict = (
+  slug: string,
+  id: string,
+  entries: CnaAffected[],
+  version: string,
+  opts: { pattern?: string; override?: boolean } = {},
+) => {
+  const vp = opts.pattern ?? get(slug).version_pattern;
+  assert.equal(typeof vp, "string", `${slug} version_pattern not set`);
+  const override = opts.override ?? overridden(id, slug);
+  const normalized = entries.map((a) => normalizeEntry(a, { filedByVendor: true, override }));
+  return { accepted: new RegExp(vp as string).test(version), status: evaluate(normalized, { version, versionPattern: vp as string }).status };
+};
+const FWM_23667 = fortiProduct("FortiWebManager", "7.2.0", "7.0.0-7.0.4", "6.3.0", "6.2.3-6.2.4", "6.0.2");
+const FWLC_23439 = fortiProduct("FortiWLC", "8.6.0-8.6.7", "8.5.0-8.5.5", "8.4.4-8.4.8", "8.4.0-8.4.2");
+const FWLM_34990 = fortiProduct("FortiWLM", "8.6.0-8.6.5", "8.5.0-8.5.4");
+const FEX_64153 = fortiProduct("FortiExtender", "7.6.0-7.6.3", "7.4.0-7.4.7", "7.2.0-7.2.5", "7.0.0-7.0.5");
+const FAP_53680 = fortiProduct("FortiAP", "7.6.0-7.6.2", "7.4.0-7.4.5", "7.2.0-7.2.6", "7.0.0-7.0.7", "6.4.3-6.4.9");
+const FNAC_33300 = fortiProduct("FortiNAC", "9.4.0-9.4.3", "7.2.0-7.2.1");
+const FNAC_31488 = fortiProduct("FortiNAC", "9.4.0-9.4.3", "9.2.0-9.2.8", "9.1.0-9.1.10", "8.8.0-8.8.11", "8.7.0-8.7.6", "7.2.0-7.2.2");
+const FNACF_21741 = fortiProduct("FortiNAC-F", "7.6.0-7.6.5", "7.4.0-7.4.4", "7.2.0-7.2.9");
+const FWAN_26102 = fortiProduct("FortiWAN", "4.5.0-4.5.7", "4.4.0-4.4.1");
+const FAPW2_53680 = fortiProduct("FortiAP-W2", "7.4.0-7.4.4", "7.2.0-7.2.5", "7.0.0-7.0.8");
+const FAPS_26012 = fortiProduct("FortiAP-S", "6.4.0-6.4.9", "6.2.0-6.2.6");
+const FAPU_53680 = fortiProduct("FortiAP-U", "7.0.0-7.0.5", "6.2.0-6.2.6");
+const FSWAX_22627 = fortiProduct("FortiSwitchAXFixed", "1.0.0-1.0.1");
+const FDDOSF_45325 = fortiProduct("FortiDDoS-F", "7.0.0-7.0.2", "6.6.0-6.6.3", "6.5.0-6.5.1", "6.4.0-6.4.2", "6.3.0-6.3.5", "6.2.0-6.2.3", "6.1.0-6.1.5");
+const FDDOSF_27486 = fortiProduct("FortiDDoS-F", "6.5.0", "6.4.0-6.4.1", "6.3.0-6.3.4", "6.2.0-6.2.2", "6.1.0-6.1.5");
+for (const [slug, id, entries, version, accepted, want] of [
+  ["fortiwebmanager", "CVE-2024-23667", FWM_23667, "7.2.0", true, "affected"],
+  ["fortiwebmanager", "CVE-2024-23667", FWM_23667, "7.2.1", true, "not_affected"],
+  ["fortiwebmanager", "CVE-2024-23667", FWM_23667, "7.4.0", true, "not_affected"],
+  ["fortiwebmanager", "CVE-2024-23667", FWM_23667, "6.0.2", false, "unverified"],
+  ["fortiwlc", "CVE-2022-23439", FWLC_23439, "8.6.7", true, "affected"],
+  ["fortiwlc", "CVE-2022-23439", FWLC_23439, "8.6.8", true, "not_affected"],
+  ["fortiwlc", "CVE-2022-23439", FWLC_23439, "8.5.5", true, "affected"],
+  ["fortiwlc", "CVE-2022-23439", FWLC_23439, "8.5.6", false, "unverified"],
+  ["fortiwlc", "CVE-2022-23439", FWLC_23439, "8.4.3", false, "unverified"],
+  ["fortiwlm", "CVE-2023-34990", FWLM_34990, "8.6.5", true, "affected"],
+  ["fortiwlm", "CVE-2023-34990", FWLM_34990, "8.6.6", true, "not_affected"],
+  ["fortiwlm", "CVE-2023-34990", FWLM_34990, "8.4.0", false, "unverified"],
+  ["fortiextender", "CVE-2025-64153", FEX_64153, "7.6.3", true, "affected"],
+  ["fortiextender", "CVE-2025-64153", FEX_64153, "7.6.4", true, "not_affected"],
+  ["fortiextender", "CVE-2025-64153", FEX_64153, "7.2.5", true, "affected"],
+  ["fortiextender", "CVE-2025-64153", FEX_64153, "7.2.6", false, "unverified"],
+  ["fortiextender", "CVE-2025-64153", FEX_64153, "5.3.2", false, "unverified"],
+  ["fortiap", "CVE-2025-53680", FAP_53680, "7.6.2", true, "affected"],
+  ["fortiap", "CVE-2025-53680", FAP_53680, "7.6.3", true, "not_affected"],
+  ["fortiap", "CVE-2025-53680", FAP_53680, "7.0.7", true, "affected"],
+  ["fortiap", "CVE-2025-53680", FAP_53680, "7.0.8", false, "unverified"],
+  ["fortiap", "CVE-2025-53680", FAP_53680, "6.4.0", false, "unverified"],
+  ["fortinac", "CVE-2023-33300", FNAC_33300, "9.4.3", true, "affected"],
+  ["fortinac", "CVE-2023-33300", FNAC_33300, "9.4.4", true, "not_affected"],
+  ["fortinac", "CVE-2023-33300", FNAC_33300, "9.2.8", false, "unverified"],
+  ["fortinac-f", "CVE-2026-21741", FNACF_21741, "7.6.5", true, "affected"],
+  ["fortinac-f", "CVE-2026-21741", FNACF_21741, "7.6.6", true, "not_affected"],
+  ["fortinac-f", "CVE-2026-21741", FNACF_21741, "7.4.4", true, "affected"],
+  ["fortinac-f", "CVE-2026-21741", FNACF_21741, "7.4.5", false, "unverified"],
+  ["fortinac-f", "CVE-2026-21741", FNACF_21741, "7.2.10", false, "unverified"],
+  ["fortiwan", "CVE-2021-26102", FWAN_26102, "4.5.7", true, "affected"],
+  ["fortiwan", "CVE-2021-26102", FWAN_26102, "4.5.8", true, "not_affected"],
+  ["fortiwan", "CVE-2021-26102", FWAN_26102, "4.4.1", true, "affected"],
+  ["fortiwan", "CVE-2021-26102", FWAN_26102, "4.4.2", false, "unverified"],
+  ["fortiwan", "CVE-2021-26102", FWAN_26102, "4.3.1", false, "unverified"],
+  ["fortiap-w2", "CVE-2025-53680", FAPW2_53680, "7.4.4", true, "affected"],
+  ["fortiap-w2", "CVE-2025-53680", FAPW2_53680, "7.4.5", true, "not_affected"],
+  ["fortiap-w2", "CVE-2025-53680", FAPW2_53680, "7.2.6", false, "unverified"],
+  ["fortiap-w2", "CVE-2025-53680", FAPW2_53680, "6.4.10", false, "unverified"],
+  ["fortiap-s", "CVE-2024-26012", FAPS_26012, "6.4.9", true, "affected"],
+  ["fortiap-s", "CVE-2024-26012", FAPS_26012, "6.4.10", true, "not_affected"],
+  ["fortiap-s", "CVE-2024-26012", FAPS_26012, "6.2.6", true, "affected"],
+  ["fortiap-s", "CVE-2024-26012", FAPS_26012, "6.2.7", false, "unverified"],
+  ["fortiap-u", "CVE-2025-53680", FAPU_53680, "7.0.5", true, "affected"],
+  ["fortiap-u", "CVE-2025-53680", FAPU_53680, "7.0.6", true, "not_affected"],
+  ["fortiap-u", "CVE-2025-53680", FAPU_53680, "6.2.6", true, "affected"],
+  ["fortiap-u", "CVE-2025-53680", FAPU_53680, "6.2.7", false, "unverified"],
+  ["fortiswitch-ax-fixed", "CVE-2026-22627", FSWAX_22627, "1.0.1", true, "affected"],
+  ["fortiswitch-ax-fixed", "CVE-2026-22627", FSWAX_22627, "1.0.2", true, "not_affected"],
+  ["fortiswitch-ax-fixed", "CVE-2026-22627", FSWAX_22627, "7.4.4", false, "unverified"],
+  ["fortiddos-f", "CVE-2024-45325", FDDOSF_45325, "7.0.2", true, "affected"],
+  ["fortiddos-f", "CVE-2024-45325", FDDOSF_45325, "7.0.3", true, "not_affected"],
+  ["fortiddos-f", "CVE-2024-45325", FDDOSF_45325, "6.6.3", true, "affected"],
+  ["fortiddos-f", "CVE-2024-45325", FDDOSF_45325, "6.6.4", false, "unverified"],
+  ["fortiddos-f", "CVE-2022-27486", FDDOSF_27486, "6.3.5", false, "unverified"],
+] as const)
+  test(`N5 evaluate: ${id} ${slug} ${version} is ${want}${accepted ? "" : " (pattern rejects it)"}`, () => {
+    assert.equal(overridden(id, slug), false, "no override row");
+    const got = fortiVerdict(slug, id, entries, version);
+    assert.equal(got.accepted, accepted, `pattern ${accepted ? "accepts" : "rejects"} ${version}`);
+    assert.equal(got.status, want);
+  });
+// Why the train caps and rejections hold: under the generic Fortinet pattern each reads not_affected on a record that
+// omitted that train, had a gap in it, or called "all versions" of the train affected up to the cap.
+for (const [slug, id, entries, version] of [
+  ["fortiwebmanager", "CVE-2024-23667", FWM_23667, "6.2.0"],
+  ["fortiwlc", "CVE-2022-23439", FWLC_23439, "8.4.3"],
+  ["fortiwlc", "CVE-2022-23439", FWLC_23439, "8.5.6"],
+  ["fortiextender", "CVE-2025-64153", FEX_64153, "7.2.6"],
+  ["fortiap", "CVE-2025-53680", FAP_53680, "6.4.0"],
+  ["fortiap", "CVE-2025-53680", FAP_53680, "7.0.8"],
+  ["fortinac", "CVE-2023-33300", FNAC_33300, "9.2.8"],
+  ["fortinac-f", "CVE-2026-21741", FNACF_21741, "7.4.5"],
+  ["fortiwan", "CVE-2021-26102", FWAN_26102, "4.3.1"],
+  ["fortiwan", "CVE-2021-26102", FWAN_26102, "4.4.2"],
+  ["fortiap-w2", "CVE-2025-53680", FAPW2_53680, "6.4.10"],
+  ["fortiap-s", "CVE-2024-26012", FAPS_26012, "6.2.7"],
+  ["fortiap-u", "CVE-2025-53680", FAPU_53680, "6.2.7"],
+  ["fortiddos-f", "CVE-2022-27486", FDDOSF_27486, "6.3.5"],
+  ["fortiddos-f", "CVE-2024-45325", FDDOSF_45325, "6.6.4"],
+] as const)
+  test(`N5-why: ${id} ${slug} ${version} is not_affected under the generic Fortinet pattern, which the catalog pattern rejects`, () => {
+    assert.equal(overridden(id, slug), false, "no override row");
+    assert.equal(fortiVerdict(slug, id, entries, version, { pattern: FORTI }).status, "not_affected");
+    assert.equal(fortiVerdict(slug, id, entries, version).accepted, false);
+  });
+// Override rows for the 13 audited Fortinet products: each record's description or solutions name versions past the
+// CNA data bounds, so without the override those accepted versions read not_affected.
+const FWLC_26093 = fortiProduct("FortiWLC", "8.6.0", "8.5.0-8.5.3", "8.4.4-8.4.8", "8.4.0-8.4.2", "8.3.0-8.3.3", "8.2.4-8.2.7", "8.1.2-8.1.3", "8.0.6");
+const FNAC_26206 = fortiProduct("FortiNAC", "9.4.0-9.4.2", "9.2.0-9.2.8", "9.1.0-9.1.10", "7.2.0");
+const FEX_46775 = fortiProduct("FortiExtender", "7.6.0-7.6.1", "7.4.0-7.4.6", "7.2.0-7.2.5", "7.0.0-7.0.5");
+const FORTI_BATCH2_OVERRIDDEN: [string, string, CnaAffected[], string[], string][] = [
+  ["fortiwlc", "CVE-2021-26093", FWLC_26093, ["8.6.1", "8.6.2", "8.5.4", "8.5.5"], "8.6.0"],
+  ["fortinac", "CVE-2023-26206", FNAC_26206, ["9.4.3", "7.2.1", "7.2.2"], "9.4.2"],
+  ["fortinac", "CVE-2024-31488", FNAC_31488, ["9.4.4", "7.2.3"], "9.4.3"],
+  ["fortiextender", "CVE-2025-46775", FEX_46775, ["7.6.2", "7.4.7"], "7.6.1"],
+  ["fortiextender", "CVE-2025-46776", FEX_46775, ["7.6.2", "7.4.7"], "7.4.6"],
+];
+for (const [slug, wantIds] of [
+  ["fortiwlc", ["CVE-2021-26093"]],
+  ["fortinac", ["CVE-2023-26206", "CVE-2024-31488"]],
+  ["fortiextender", ["CVE-2025-46775", "CVE-2025-46776"]],
+] as const)
+  test(`N6: the ${slug} override rows are exactly the reviewed records in fortinet.json`, () => {
+    const rows = fortinetOverrides.filter((r) => r.products.includes(slug));
+    assert.deepEqual(rows.map((r) => r.cve_id).sort(), [...wantIds].sort());
+    for (const r of rows) assert.deepEqual(r.products, [slug]);
+  });
+for (const [slug, id, entries, gaps, listed] of FORTI_BATCH2_OVERRIDDEN) {
+  for (const version of gaps)
+    test(`N6 evaluate: ${id} ${slug} ${version} is unverified with the override row (not_affected without it)`, () => {
+      assert.equal(fortiVerdict(slug, id, entries, version, { override: false }).status, "not_affected");
+      const got = fortiVerdict(slug, id, entries, version);
+      assert.equal(got.accepted, true, `pattern accepts ${version}`);
+      assert.equal(got.status, "unverified");
+    });
+  test(`N6 evaluate: ${id} ${slug} ${listed} stays affected with the override row`, () => {
+    assert.equal(fortiVerdict(slug, id, entries, listed).status, "affected");
+  });
+}
+// Why fortios-6k7k is held: CVE-2023-25610 lists sparse exacts (7.0.5; 6.4.2, 6.4.6, 6.4.8, 6.4.10; 6.2.4, 6.2.6-6.2.7,
+// 6.2.9-6.2.12) under defaultStatus unaffected while its text calls 6.4.0-6.4.10 and 6.2.0-6.2.10 and below affected.
+const FOS6K7K_25610 = fortiProduct("FortiOS-6K7K", "7.0.5", "6.4.10", "6.4.8", "6.4.6", "6.4.2", "6.2.9-6.2.12", "6.2.6-6.2.7", "6.2.4", "6.0.12-6.0.18", "6.0.10");
+for (const version of ["6.4.9", "6.2.8", "7.0.6"])
+  test(`N5-why: CVE-2023-25610 fortios-6k7k ${version} is not_affected under the generic Fortinet pattern, so fortios-6k7k stays held`, () => {
+    assert.equal(get("fortios-6k7k").version_pattern ?? null, null);
+    assert.equal(fortiVerdict("fortios-6k7k", "CVE-2023-25610", FOS6K7K_25610, version, { pattern: FORTI }).status, "not_affected");
+  });
 
 // SonicWall Email Security pins, built from the Email Security CNA data of real SonicWall-filed records (cvelistV5,
 // 2026-12-19): one entry, defaultStatus unknown (absent on the 2021 records, which reads the same), each version an
