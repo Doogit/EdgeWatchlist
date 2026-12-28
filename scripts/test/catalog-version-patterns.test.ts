@@ -703,16 +703,16 @@ PATTERNS.push(
 // 13 audited Fortinet products (2026-12-28): every hosted CVE record and description verified against the published
 // fortinet vendor file and texts file. Every entry has defaultStatus unaffected, so each pattern restricts to verified
 // trains and caps any train covered by an "all versions" or EOL-without-fix record at the highest release its data
-// names. FortiNAC carries one unverified_overrides row (CVE-2024-31488: data ends at 9.4.3 / 7.2.2 while text calls
-// 9.4.4 / 7.2.3 affected). FortiOS-6K7K is explicitly held in HELD_NO_PATTERN (both records list sparse exacts/gaps).
+// names. Five unverified_overrides rows cover solutions-vs-data gaps (FortiWLC CVE-2021-26093; FortiNAC CVE-2023-26206,
+// CVE-2024-31488; FortiExtender CVE-2025-46775, CVE-2025-46776). FortiOS-6K7K is explicitly held in HELD_NO_PATTERN.
 PATTERNS.push(
   X(
     "fortiwebmanager",
-    String.raw`^[vV]?(?:6\.[23]|7\.[024])\.(?:\d|[1-9]\d)$`,
-    "Three-part release on the 6.2, 6.3, 7.0, 7.2 or 7.4 line, for example 7.2.1 (a leading v is fine; leave off the build number). Older or newer lines stay unverified.",
-    ["7.2.1", "7.2.0", "7.0.4", "6.3.0", "6.2.4", "7.4.0", "v7.2.1", "V7.0.5"],
-    ["6.0.2", "6.1.0", "7.6.0", "7.2", "7.2.0.1", "07.2.0", "7.2.01", "7.2.100", "7.2.0 build 1234", "FortiWebManager 7.2.0"],
-    ["6.2", "6.3", "7.0", "7.2", "7.4"],
+    String.raw`^[vV]?(?:6\.3|7\.[024])\.(?:\d|[1-9]\d)$`,
+    "Three-part release on the 6.3, 7.0, 7.2 or 7.4 line, for example 7.2.1 (a leading v is fine; leave off the build number). Older or newer lines stay unverified.",
+    ["7.2.1", "7.2.0", "7.0.4", "6.3.0", "7.4.0", "v7.2.1", "V7.0.5"],
+    ["6.2.4", "6.2.0", "6.0.2", "6.1.0", "7.6.0", "7.2", "7.2.0.1", "07.2.0", "7.2.01", "7.2.100", "7.2.0 build 1234", "FortiWebManager 7.2.0"],
+    ["6.3", "7.0", "7.2", "7.4"],
   ),
   X(
     "fortiwlc",
@@ -1812,6 +1812,7 @@ for (const [slug, id, entries, version, accepted, want] of [
 // Why the train caps and rejections hold: under the generic Fortinet pattern each reads not_affected on a record that
 // omitted that train, had a gap in it, or called "all versions" of the train affected up to the cap.
 for (const [slug, id, entries, version] of [
+  ["fortiwebmanager", "CVE-2024-23667", FWM_23667, "6.2.0"],
   ["fortiwlc", "CVE-2022-23439", FWLC_23439, "8.4.3"],
   ["fortiwlc", "CVE-2022-23439", FWLC_23439, "8.5.6"],
   ["fortiextender", "CVE-2025-64153", FEX_64153, "7.2.6"],
@@ -1832,23 +1833,40 @@ for (const [slug, id, entries, version] of [
     assert.equal(fortiVerdict(slug, id, entries, version, { pattern: FORTI }).status, "not_affected");
     assert.equal(fortiVerdict(slug, id, entries, version).accepted, false);
   });
-// FortiNAC override row: CVE-2024-31488's text calls 9.4.0-9.4.4 and 7.2.0-7.2.3 affected (solutions 9.4.5+, 7.2.4+),
-// while its CNA data stops at 9.4.3 and 7.2.2, so without the override 9.4.4 and 7.2.3 read not_affected.
-test("N6: the FortiNAC override row is CVE-2024-31488 in fortinet.json", () => {
-  const rows = fortinetOverrides.filter((r) => r.products.includes("fortinac"));
-  assert.deepEqual(rows.map((r) => r.cve_id), ["CVE-2024-31488"]);
-  assert.deepEqual(rows[0].products, ["fortinac"]);
-});
-for (const version of ["9.4.4", "7.2.3"])
-  test(`N6 evaluate: CVE-2024-31488 fortinac ${version} is unverified with the override row (not_affected without it)`, () => {
-    assert.equal(fortiVerdict("fortinac", "CVE-2024-31488", FNAC_31488, version, { override: false }).status, "not_affected");
-    const got = fortiVerdict("fortinac", "CVE-2024-31488", FNAC_31488, version);
-    assert.equal(got.accepted, true, `pattern accepts ${version}`);
-    assert.equal(got.status, "unverified");
+// Override rows for the 13 audited Fortinet products: each record's description or solutions name versions past the
+// CNA data bounds, so without the override those accepted versions read not_affected.
+const FWLC_26093 = fortiProduct("FortiWLC", "8.6.0", "8.5.0-8.5.3", "8.4.4-8.4.8", "8.4.0-8.4.2", "8.3.0-8.3.3", "8.2.4-8.2.7", "8.1.2-8.1.3", "8.0.6");
+const FNAC_26206 = fortiProduct("FortiNAC", "9.4.0-9.4.2", "9.2.0-9.2.8", "9.1.0-9.1.10", "7.2.0");
+const FEX_46775 = fortiProduct("FortiExtender", "7.6.0-7.6.1", "7.4.0-7.4.6", "7.2.0-7.2.5", "7.0.0-7.0.5");
+const FORTI_BATCH2_OVERRIDDEN: [string, string, CnaAffected[], string[], string][] = [
+  ["fortiwlc", "CVE-2021-26093", FWLC_26093, ["8.6.1", "8.6.2", "8.5.4", "8.5.5"], "8.6.0"],
+  ["fortinac", "CVE-2023-26206", FNAC_26206, ["9.4.3", "7.2.1", "7.2.2"], "9.4.2"],
+  ["fortinac", "CVE-2024-31488", FNAC_31488, ["9.4.4", "7.2.3"], "9.4.3"],
+  ["fortiextender", "CVE-2025-46775", FEX_46775, ["7.6.2", "7.4.7"], "7.6.1"],
+  ["fortiextender", "CVE-2025-46776", FEX_46775, ["7.6.2", "7.4.7"], "7.4.6"],
+];
+for (const [slug, wantIds] of [
+  ["fortiwlc", ["CVE-2021-26093"]],
+  ["fortinac", ["CVE-2023-26206", "CVE-2024-31488"]],
+  ["fortiextender", ["CVE-2025-46775", "CVE-2025-46776"]],
+] as const)
+  test(`N6: the ${slug} override rows are exactly the reviewed records in fortinet.json`, () => {
+    const rows = fortinetOverrides.filter((r) => r.products.includes(slug));
+    assert.deepEqual(rows.map((r) => r.cve_id).sort(), [...wantIds].sort());
+    for (const r of rows) assert.deepEqual(r.products, [slug]);
   });
-test("N6 evaluate: CVE-2024-31488 fortinac 9.4.3 stays affected with the override row", () => {
-  assert.equal(fortiVerdict("fortinac", "CVE-2024-31488", FNAC_31488, "9.4.3").status, "affected");
-});
+for (const [slug, id, entries, gaps, listed] of FORTI_BATCH2_OVERRIDDEN) {
+  for (const version of gaps)
+    test(`N6 evaluate: ${id} ${slug} ${version} is unverified with the override row (not_affected without it)`, () => {
+      assert.equal(fortiVerdict(slug, id, entries, version, { override: false }).status, "not_affected");
+      const got = fortiVerdict(slug, id, entries, version);
+      assert.equal(got.accepted, true, `pattern accepts ${version}`);
+      assert.equal(got.status, "unverified");
+    });
+  test(`N6 evaluate: ${id} ${slug} ${listed} stays affected with the override row`, () => {
+    assert.equal(fortiVerdict(slug, id, entries, listed).status, "affected");
+  });
+}
 // Why fortios-6k7k is held: CVE-2023-25610 lists sparse exacts (7.0.5; 6.4.2, 6.4.6, 6.4.8, 6.4.10; 6.2.4, 6.2.6-6.2.7,
 // 6.2.9-6.2.12) under defaultStatus unaffected while its text calls 6.4.0-6.4.10 and 6.2.0-6.2.10 and below affected.
 const FOS6K7K_25610 = fortiProduct("FortiOS-6K7K", "7.0.5", "6.4.10", "6.4.8", "6.4.6", "6.4.2", "6.2.9-6.2.12", "6.2.6-6.2.7", "6.2.4", "6.0.12-6.0.18", "6.0.10");
