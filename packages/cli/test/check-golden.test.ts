@@ -124,8 +124,8 @@ const PINS: Array<[string, string, string, number[]]> = [
 
 // The other 7 of the sample watchlist's 20 rows cannot be pinned to proof counts, for two reasons.
 // UniFi Access and Fireware OS x2 have proof counts, but no catalog `version_pattern`, so the CLI makes the
-// device `unverified` as a whole, counted once, where the matcher-only proof run counts per CVE under an
-// any-version pattern. FortiOS 7.6, SonicOS 6.5.4.15-117n, FTD 7.7.11 and Meraki MX have no row in the
+// device `unverified` as a whole, counted once. The proof table counted them per CVE, before a missing
+// pattern made a version `unverified` (D-22). FortiOS 7.6, SonicOS 6.5.4.15-117n, FTD 7.7.11 and Meraki MX have no row in the
 // proof table. Pinned here: the device status and code.
 const OTHER_ROWS: Array<[string, string, string, string, string | null]> = [
   // vendor, product, version, status, code
@@ -160,7 +160,7 @@ Deno.test("U4.5 acceptance: sample watchlist rows as a CSV give the pilot verdic
   PINS.forEach(([, product, version, want], i) => {
     const d = out.result.devices.find((x) => x.line === i + 2);
     assert.ok(d, `${product} ${version}`);
-    assert.equal(d.status, "checked", `${product} ${version}: ${d.code}`);
+    assert.deepEqual([d.status, d.code], ["checked", null], `${product} ${version}`);
     assert.deepEqual(
       [d.counts.affected, d.counts.not_affected, d.counts.not_listed, d.counts.unverified],
       want,
