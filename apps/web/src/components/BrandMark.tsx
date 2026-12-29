@@ -1,7 +1,8 @@
 // Shared geometric brand mark and UTC timestamp formatter for App.tsx and static CoveragePage.tsx.
 export const formatUtc = (iso: string) => {
   const d = new Date(iso);
-  const s = Number.isNaN(d.getTime()) ? iso : d.toISOString();
+  if (Number.isNaN(d.getTime())) return iso;
+  const s = d.toISOString();
   return `${s.slice(0, 10)} ${s.slice(11, 16)} UTC`;
 };
 
