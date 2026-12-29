@@ -1,5 +1,6 @@
 import { HashRouter, Link, Route, Routes } from "react-router";
 import { CheckPage } from "./check-page.tsx";
+import { CoverageWindow } from "./coverage-window.tsx";
 import { DataProvider } from "./data.tsx";
 import { RouteFocus } from "./page-focus.tsx";
 import { CvePage } from "./pages/Cve.tsx";
@@ -34,6 +35,7 @@ function NotFound() {
   return (
     <>
       <h1>Page not found</h1>
+      <CoverageWindow />
       <p>
         <Link to="/">Back to the start</Link>
       </p>

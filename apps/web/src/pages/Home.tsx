@@ -2,6 +2,7 @@
 // shared data download (data.tsx); nothing it shows is sent anywhere and no version goes in a URL (rule 3, D-68).
 import { type ReactElement, useRef } from "react";
 import { staleWarning } from "../check.ts";
+import { CoverageWindow } from "../coverage-window.tsx";
 import { type Load, useData } from "../data.tsx";
 import { Checker } from "../home-checker.tsx";
 import { tableView } from "../home-table.ts";
@@ -20,6 +21,7 @@ export function Home() {
       <p className="pilot-subline">
         {PILOT_TEXT} <MethodLink />.
       </p>
+      {load.state === "loading" && <CoverageWindow />}
       <Checker load={load} onRetry={retry} today={today} now={() => new Date()} />
       <SafeTable load={load} onRetry={retry} today={today} now={() => new Date()} />
       <p>
@@ -53,6 +55,7 @@ function Loaded({ load, onRetry, today, now }: { load: Load & { state: "done" };
   if (!load.result.ok || !view.ok) {
     return (
       <div className="notice" role="alert">
+        <CoverageWindow />
         <p>Could not load the table. Check your connection; the CLI works offline.</p>
         <button type="button" onClick={onRetry}>
           Try again

@@ -3,6 +3,7 @@
 // or kept by the browser (rule 3, D-68). A CVE link in the results puts only the CVE ID in the address fragment and the
 // browser history, never a version or a device. Every fetched string renders as text (rule 5).
 import { type ChangeEvent, memo, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { CoverageWindow } from "./coverage-window.tsx";
 import { type CheckDevice, type CheckItem, checkDevices, type DeviceRow, editDevice, type ItemCache, listedUpTo, MAX_DEVICE_FILE_BYTES, newItemCache, openDeviceFile, readCatalog, saveDeviceFile, staleWarning } from "./check.ts";
 import { type Load, useData } from "./data.tsx";
 import { focusText, thenHeading } from "./page-focus.tsx";
@@ -133,6 +134,7 @@ export function CheckPage() {
   return (
     <>
       <h1>Check your devices</h1>
+      <CoverageWindow />
       <p>
         The page downloads the whole public data set, the same files for everyone, and checks your devices here in the browser. Your device list is not sent
         anywhere; save it to a file to keep it.

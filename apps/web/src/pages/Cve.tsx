@@ -7,6 +7,7 @@
 // signals, condition, vendor text (section 6, after the texts file), quote blocks (U6.10), links.
 import { useEffect, useMemo, useState } from "react";
 import { Navigate, useParams } from "react-router";
+import { CoverageWindow } from "../coverage-window.tsx";
 import { readCatalog, staleWarning, UNMAPPED_DEVICE_REASON, UNMAPPED_REASON } from "../check.ts";
 import { buildCveIndex, type CveIndex, lookupCve, parseCveId, readSignalsTable, readTextsTable, textsEntryOk } from "../cve-data.ts";
 import { useData } from "../data.tsx";
@@ -50,6 +51,7 @@ export function CvePage() {
       <>
         <section data-testid="cve-title">
           <h1>Not a CVE ID</h1>
+          <CoverageWindow />
           <p>
             {NOT_CVE} The address holds: {escapeVisible(raw, ROUTE_MAX)}
           </p>
@@ -58,7 +60,7 @@ export function CvePage() {
       </>
     );
   }
-  return <CveBody raw={raw} id={parsed.id} />;
+  return <><CoverageWindow /><CveBody raw={raw} id={parsed.id} /></>;
 }
 
 type PageModel =
