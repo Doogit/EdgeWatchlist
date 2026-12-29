@@ -2,9 +2,23 @@
 // lives in memory (the App-level provider, data.tsx) and in a file the user saves and opens themselves. Nothing typed here is sent
 // or kept by the browser (rule 3, D-68). A CVE link in the results puts only the CVE ID in the address fragment and the
 // browser history, never a version or a device. Every fetched string renders as text (rule 5).
-import { type ChangeEvent, memo, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { CoverageWindow } from "./coverage-window.tsx";
-import { type CheckDevice, type CheckItem, checkDevices, type DeviceRow, editDevice, type ItemCache, listedUpTo, MAX_DEVICE_FILE_BYTES, newItemCache, openDeviceFile, readCatalog, saveDeviceFile, staleWarning } from "./check.ts";
+import { type ChangeEvent, memo, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type CheckDevice,
+  type CheckItem,
+  checkDevices,
+  type DeviceRow,
+  editDevice,
+  type ItemCache,
+  listedUpTo,
+  MAX_DEVICE_FILE_BYTES,
+  newItemCache,
+  openDeviceFile,
+  readCatalog,
+  saveDeviceFile,
+  staleWarning,
+} from "./check.ts";
 import { type Load, useData } from "./data.tsx";
 import { focusText, thenHeading } from "./page-focus.tsx";
 import { CveLink } from "./templates/links.tsx";
@@ -22,6 +36,12 @@ export function pageWindow(length: number, page: number): { at: number; start: n
 
 const ORDER: Record<CheckItem["verdict"], number> = { affected: 0, unverified: 1, not_listed: 2, not_affected: 3 };
 const LABEL: Record<CheckItem["verdict"], string> = { affected: "Affected", unverified: "Unverified", not_listed: "Not listed", not_affected: "Not affected" };
+const VERDICT_CELL_CLASS: Record<CheckItem["verdict"], string> = {
+  affected: "verdict-cell verdict-affected",
+  unverified: "verdict-cell verdict-unverified",
+  not_listed: "verdict-cell verdict-neutral",
+  not_affected: "verdict-cell verdict-neutral",
+};
 
 // The page's tables show each row as a card on a narrow screen (.card-table), as the home page's table does.
 // biome-ignore-start lint/a11y/noRedundantRoles: the cards change the CSS display, which drops native table roles in some browsers
@@ -100,7 +120,7 @@ export function CheckPage() {
   // At either end the button used is disabled, so focus moves to the line it changed.
   const turn = (to: number, button: HTMLButtonElement) => {
     setPage(to);
-    if (to === 0 || to === pages - 1) focusText(button.parentElement);
+    if (to === 0 || to === pages - 1) focusText(button.closest("p"));
   };
 
   const opening = useRef(0);
@@ -133,12 +153,26 @@ export function CheckPage() {
 
   return (
     <>
-      <h1>Check your devices</h1>
-      <CoverageWindow />
-      <p>
-        The page downloads the whole public data set, the same files for everyone, and checks your devices here in the browser. Your device list is not sent
-        anywhere; save it to a file to keep it.
-      </p>
+      <div className="page-header-row">
+        <div>
+          <h1>Check your devices</h1>
+          <CoverageWindow />
+          <p className="muted">
+            The page downloads the whole public data set, the same files for everyone, and checks your devices here in the browser. Your device list is not
+            sent anywhere; save it to a file to keep it.
+          </p>
+        </div>
+        <div className="file-toolbar">
+          <button type="button" className="button-secondary" onClick={save} disabled={rows.length === 0}>
+            Save list to a file
+          </button>
+          <label className="file-picker-label">
+            <span>Open a saved list:</span>
+            <input type="file" accept=".json,application/json" onChange={open} />
+          </label>
+        </div>
+      </div>
+
       <DataStatus load={load} onCancel={thenHeading(cancel)} onRetry={thenHeading(retry)} />
       {warnings.length > 0 && (
         <div className="notice" role="status">
@@ -150,14 +184,6 @@ export function CheckPage() {
 
       <h2 ref={devicesHeading}>Devices</h2>
       <AddDevice catalog={result?.ok ? result.catalog : null} onAdd={(r) => setRows([...rows, r])} />
-      <p>
-        <button type="button" onClick={save} disabled={rows.length === 0}>
-          Save list to a file
-        </button>{" "}
-        <label>
-          Open a saved list: <input type="file" accept=".json,application/json" onChange={open} />
-        </label>
-      </p>
       {fileNotes.length > 0 && (
         <div className="notice" role="status">
           {fileNotes.map((n) => (
@@ -166,14 +192,18 @@ export function CheckPage() {
         </div>
       )}
       {rows.length > PAGE && (
-        <p>
-          Devices {start + 1} to {Math.min(start + PAGE, rows.length)} of {rows.length}.{" "}
-          <button type="button" onClick={(e) => turn(at - 1, e.currentTarget)} disabled={at === 0}>
-            Previous
-          </button>{" "}
-          <button type="button" onClick={(e) => turn(at + 1, e.currentTarget)} disabled={at >= pages - 1}>
-            Next
-          </button>
+        <p className="pagination-bar">
+          <span>
+            Devices {start + 1} to {Math.min(start + PAGE, rows.length)} of {rows.length}.
+          </span>
+          <span className="pagination-actions">
+            <button type="button" className="button-subtle" onClick={(e) => turn(at - 1, e.currentTarget)} disabled={at === 0}>
+              Previous
+            </button>
+            <button type="button" className="button-subtle" onClick={(e) => turn(at + 1, e.currentTarget)} disabled={at >= pages - 1}>
+              Next
+            </button>
+          </span>
         </p>
       )}
       {rows.length > 0 && (
@@ -195,10 +225,20 @@ export function CheckPage() {
                     {r.product}
                   </td>
                   <td role="cell" data-label={DEVICE_HEADS[3]}>
-                    <input aria-label={`Version of device ${i + 1}`} autoComplete="off" value={r.version} onChange={(e) => setRows(editDevice(rows, i, { version: e.target.value }))} />
+                    <input
+                      aria-label={`Version of device ${i + 1}`}
+                      autoComplete="off"
+                      value={r.version}
+                      onChange={(e) => setRows(editDevice(rows, i, { version: e.target.value }))}
+                    />
                   </td>
                   <td role="cell">
-                    <button type="button" aria-label={`Remove device ${i + 1}${r.name ? `, ${r.name}` : ""}`} onClick={(e) => remove(i, e.currentTarget)}>
+                    <button
+                      type="button"
+                      className="button-subtle"
+                      aria-label={`Remove device ${i + 1}${r.name ? `, ${r.name}` : ""}`}
+                      onClick={(e) => remove(i, e.currentTarget)}
+                    >
                       Remove
                     </button>
                   </td>
@@ -214,7 +254,9 @@ export function CheckPage() {
         {checking && (checkRows.length > 0 ? "Checking your devices… The results shown are for the previous list." : "Checking your devices…")}
       </p>
       {/* Not drawn until the deferred check has rows, so a first device never shows counts of 0. */}
-      {checked && shown && rows.length > 0 && checkRows.length > 0 && <Results devices={shown} first={start} total={checked.devices.length} counts={checked.counts} />}
+      {checked && shown && rows.length > 0 && checkRows.length > 0 && (
+        <Results devices={shown} first={start} total={checked.devices.length} counts={checked.counts} />
+      )}
     </>
   );
 }
@@ -222,9 +264,9 @@ export function CheckPage() {
 function DataStatus({ load, onCancel, onRetry }: { load: Load; onCancel: () => void; onRetry: () => void }) {
   if (load.state === "loading") {
     return (
-      <p role="status">
+      <p role="status" className="muted">
         Downloading the public data…{" "}
-        <button type="button" onClick={onCancel}>
+        <button type="button" className="button-subtle" onClick={onCancel}>
           Cancel
         </button>
       </p>
@@ -243,7 +285,7 @@ function DataStatus({ load, onCancel, onRetry }: { load: Load; onCancel: () => v
   }
   const unverified = [...r.unverifiedVendors.keys()];
   return (
-    <p role="status">
+    <p role="status" className="muted">
       Data from {r.index.status.last_ingest_at} (index {r.index.seq}).
       {unverified.length > 0 && ` Results for ${unverified.join(", ")} are unverified: their data did not pass its checks.`}
     </p>
@@ -251,7 +293,12 @@ function DataStatus({ load, onCancel, onRetry }: { load: Load; onCancel: () => v
 }
 
 /** `showName` and `submitLabel` let the home page's one-device checker reuse the form without the Name field. */
-export function AddDevice({ catalog, onAdd, showName = true, submitLabel = "Add" }: { catalog: unknown; onAdd: (r: DeviceRow) => void; showName?: boolean; submitLabel?: string }) {
+export function AddDevice({
+  catalog,
+  onAdd,
+  showName = true,
+  submitLabel = "Add",
+}: { catalog: unknown; onAdd: (r: DeviceRow) => void; showName?: boolean; submitLabel?: string }) {
   const vendors = useMemo(() => readCatalog(catalog) ?? [], [catalog]);
   const [vendor, setVendor] = useState("");
   const [product, setProduct] = useState("");
@@ -274,7 +321,7 @@ export function AddDevice({ catalog, onAdd, showName = true, submitLabel = "Add"
       }}
     >
       <label>
-        Vendor{" "}
+        Vendor
         <select
           value={vendor}
           onChange={(e) => {
@@ -290,9 +337,9 @@ export function AddDevice({ catalog, onAdd, showName = true, submitLabel = "Add"
             </option>
           ))}
         </select>
-      </label>{" "}
+      </label>
       <label>
-        Product{" "}
+        Product
         <select value={product} onChange={(e) => setProduct(e.target.value)} disabled={!v}>
           <option value="">Choose…</option>
           {v?.products.map((x) => (
@@ -301,17 +348,17 @@ export function AddDevice({ catalog, onAdd, showName = true, submitLabel = "Add"
             </option>
           ))}
         </select>
-      </label>{" "}
+      </label>
       <label>
         {/* Required, with a character that is not a space: the browser says so, and the button stays enabled and keeps focus. */}
-        Version <input autoComplete="off" required pattern=".*\S.*" title="Enter the version the device runs." value={version} onChange={(e) => setVersion(e.target.value)} />
-      </label>{" "}
+        Version
+        <input autoComplete="off" required pattern=".*\S.*" title="Enter the version the device runs." value={version} onChange={(e) => setVersion(e.target.value)} />
+      </label>
       {showName && (
-        <>
-          <label>
-            Name (optional) <input autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} />
-          </label>{" "}
-        </>
+        <label>
+          Name (optional)
+          <input autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} />
+        </label>
       )}
       <button type="submit" disabled={!v || !p}>
         {submitLabel}
@@ -331,15 +378,33 @@ export const Results = memo(function Results({
     <>
       <h2>Results</h2>
       {total > devices.length && (
-        <p>
+        <p className="muted">
           Showing devices {first + 1} to {first + devices.length} of {total}; the counts cover every device.
         </p>
       )}
-      <p>
+      <div className="kpi-grid" aria-hidden="true">
+        <div className={counts.affected > 0 ? "kpi-card kpi-card-affected" : "kpi-card"}>
+          <div className="kpi-value">{counts.affected}</div>
+          <div className="kpi-label">Affected</div>
+        </div>
+        <div className={counts.unverified > 0 ? "kpi-card kpi-card-unverified" : "kpi-card"}>
+          <div className="kpi-value">{counts.unverified}</div>
+          <div className="kpi-label">Unverified</div>
+        </div>
+        <div className="kpi-card">
+          <div className="kpi-value">{counts.not_listed}</div>
+          <div className="kpi-label">Not listed</div>
+        </div>
+        <div className="kpi-card">
+          <div className="kpi-value">{counts.not_affected}</div>
+          <div className="kpi-label">Not affected</div>
+        </div>
+      </div>
+      <p className="muted">
         {counts.affected} affected, {counts.unverified} unverified, {counts.not_listed} not listed, {counts.not_affected} not affected. Unverified means the page
         could not decide: check the vendor's advisory.
       </p>
-      {total > OPEN_UP_TO && <p>Open a device to see its CVEs.</p>}
+      {total > OPEN_UP_TO && <p className="muted">Open a device to see its CVEs.</p>}
       {devices.map((d, i) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: keyed by position and row, so a moved or changed device does not inherit another's open state
         <DeviceResult key={`${first + i}\0${d.row.vendor}\0${d.row.product}\0${d.row.version}\0${d.row.name ?? ""}`} d={d} startOpen={total <= OPEN_UP_TO} />
@@ -362,9 +427,9 @@ function DeviceResult({ d, startOpen }: { d: CheckDevice; startOpen: boolean }) 
         </summary>
         {open && <DeviceDetail d={d} />}
       </details>
-      {d.status === "unverified" && <p>Unverified: {d.reason}.</p>}
+      {d.status === "unverified" && <p className="notice">Unverified: {d.reason}.</p>}
       {d.status === "out_of_scope" && (
-        <p>
+        <p className="notice">
           Out of scope: {d.reason}
           {d.catalogReason ? ` (${d.catalogReason})` : ""}.
         </p>
@@ -373,21 +438,51 @@ function DeviceResult({ d, startOpen }: { d: CheckDevice; startOpen: boolean }) 
   );
 }
 
+type VerdictFilter = "all" | CheckItem["verdict"];
+
 function DeviceDetail({ d }: { d: CheckDevice }) {
+  const [filter, setFilter] = useState<VerdictFilter>("all");
+  const sorted = useMemo(() => [...d.items].sort((a, b) => ORDER[a.verdict] - ORDER[b.verdict] || (a.cve < b.cve ? -1 : 1)), [d.items]);
+  const c = d.counts;
+  const activeFilter: VerdictFilter = filter === "all" || c[filter] > 0 ? filter : "all";
+  const visible = activeFilter === "all" ? sorted : sorted.filter((it) => it.verdict === activeFilter);
+  const tabs: { key: VerdictFilter; label: string; count: number }[] = [
+    { key: "all", label: "All", count: d.items.length },
+    { key: "affected", label: "Affected", count: c.affected },
+    { key: "unverified", label: "Unverified", count: c.unverified },
+    { key: "not_listed", label: "Not listed", count: c.not_listed },
+    { key: "not_affected", label: "Not affected", count: c.not_affected },
+  ];
+
   return (
     <>
       {d.items.length > 0 && (
-        <table className="card-table" role="table">
-          <CardHead heads={RESULT_HEADS} />
-          <tbody role="rowgroup">
-            {[...d.items]
-              .sort((a, b) => ORDER[a.verdict] - ORDER[b.verdict] || (a.cve < b.cve ? -1 : 1))
-              .map((it) => (
+        <>
+          <fieldset className="device-filter-bar">
+            <legend className="sr-only">Filter CVEs by verdict</legend>
+            {tabs
+              .filter((t) => t.key === "all" || t.count > 0)
+              .map((t) => (
+                <button
+                  key={t.key}
+                  type="button"
+                  className={activeFilter === t.key ? "filter-pill is-active" : "filter-pill"}
+                  aria-pressed={activeFilter === t.key}
+                  onClick={() => setFilter(t.key)}
+                >
+                  {t.label} ({t.count})
+                </button>
+              ))}
+          </fieldset>
+          <table className="card-table cve-results-table" role="table">
+            <CardHead heads={RESULT_HEADS} />
+            <tbody role="rowgroup">
+              {visible.map((it) => (
                 <tr key={it.cve} role="row">
                   <td role="cell" data-label={RESULT_HEADS[0]}>
                     {it.cve} <CveLink id={it.cve} />
                   </td>
-                  <td role="cell" data-label={RESULT_HEADS[1]}>
+                  <td role="cell" data-label={RESULT_HEADS[1]} className={VERDICT_CELL_CLASS[it.verdict]}>
                     {LABEL[it.verdict]}
                   </td>
                   <td role="cell" data-label={RESULT_HEADS[2]}>
@@ -399,10 +494,11 @@ function DeviceDetail({ d }: { d: CheckDevice }) {
                   </td>
                 </tr>
               ))}
-          </tbody>
-        </table>
+            </tbody>
+          </table>
+        </>
       )}
-      {d.status === "checked" && d.items.length === 0 && <p>No published CVE in the data names this product.</p>}
+      {d.status === "checked" && d.items.length === 0 && <p className="muted">No published CVE in the data names this product.</p>}
     </>
   );
 }

@@ -21,7 +21,9 @@ export function VendorText({ id, cve, input }: { id: string; cve: Record<string,
       ) : (
         <>
           <p>The vendor's own words (the CNA's description):</p>
-          <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{escapeBlock(input.description, LINE_MAX)}</p>
+          <p className="vendor-text-body" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+            {escapeBlock(input.description, LINE_MAX)}
+          </p>
           {input.truncated && (
             <p>
               This text is truncated. Full advisory: <AdvisoryLink id={id} cve={cve} />

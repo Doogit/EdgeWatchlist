@@ -1,8 +1,7 @@
+import { BrandMark, formatUtc } from "../components/BrandMark.tsx";
+import { SiteFooter } from "../components/SiteFooter.tsx";
 import { PILOT_TEXT } from "../pilot.ts";
 import type { CoverageData, VendorAccuracy } from "./data.ts";
-
-// "2026-12-07T06:00:00Z" -> "2026-12-07 06:00 UTC". Fixed format, so the build gives the same text anywhere.
-const utc = (iso: string) => `${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC`;
 
 // Published product strings often start with the vendor ("Cisco Webex Meetings"): name it once.
 const productLabel = (vendor: string, product: string) =>
@@ -24,9 +23,26 @@ function accuracyCells(a: VendorAccuracy | null): [missed: string, unverified: s
 export function CoveragePage({ data }: { data: CoverageData }) {
   return (
     <>
-      <header>
+      <header className="site-header">
         <nav>
-          <a href="/">Edge Watchlist</a>
+          <a href="/" className="brand-link">
+            <BrandMark />
+            Edge Watchlist
+          </a>
+          <div className="nav-links">
+            <a href="/#/check" className="nav-link">
+              Check devices
+            </a>
+            <a href="/coverage.html" className="nav-link is-active" aria-current="page">
+              Coverage
+            </a>
+          </div>
+          <div className="nav-meta">
+            <span className="freshness-pill">Data: {formatUtc(data.lastIngestAt)}</span>
+            <a href="https://github.com/Doogit/EdgeWatchlist/releases" rel="noreferrer" className="nav-cli-link">
+              Releases
+            </a>
+          </div>
         </nav>
       </header>
       <main>
@@ -150,8 +166,7 @@ export function CoveragePage({ data }: { data: CoverageData }) {
               <code>npx tsx scripts/proof.ts stats fixtures/pilot-cves.json oct nov jul</code> (all 402 records parse)
             </li>
             <li>
-              <code>npx tsx scripts/proof.ts watch fixtures/pilot-cves.json scripts/sample-watchlist.json oct nov</code>{" "}
-              (the device counts)
+              <code>npx tsx scripts/proof.ts watch fixtures/pilot-cves.json scripts/sample-watchlist.json oct nov</code> (the device counts)
             </li>
           </ul>
           <p>
@@ -162,10 +177,11 @@ export function CoveragePage({ data }: { data: CoverageData }) {
 
         <h2>Freshness</h2>
         <p>
-          Data as of {utc(data.generatedAt)}. Last CVE update {utc(data.lastIngestAt)}. This page is rebuilt only when
+          Data as of {formatUtc(data.generatedAt)}. Last CVE update {formatUtc(data.lastIngestAt)}. This page is rebuilt only when
           the site is deployed, so the checker's data can be newer.
         </p>
       </main>
+      <SiteFooter />
     </>
   );
 }

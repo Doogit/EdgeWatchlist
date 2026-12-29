@@ -1,10 +1,50 @@
-import { HashRouter, Link, Route, Routes } from "react-router";
-import { CheckPage } from "./check-page.tsx";
 import { CoverageWindow } from "./coverage-window.tsx";
-import { DataProvider } from "./data.tsx";
+import { useContext } from "react";
+import { HashRouter, Link, matchPath, Route, Routes, useLocation } from "react-router";
+import { CheckPage } from "./check-page.tsx";
+import { BrandMark, formatUtc } from "./components/BrandMark.tsx";
+import { SiteFooter } from "./components/SiteFooter.tsx";
+import { DataContext, DataProvider } from "./data.tsx";
 import { RouteFocus } from "./page-focus.tsx";
 import { CvePage } from "./pages/Cve.tsx";
 import { Home } from "./pages/Home.tsx";
+
+// Reads the shared data state passively so routes like 404 or invalid CVE IDs never trigger a sync.
+function DataFreshnessPill() {
+  const data = useContext(DataContext);
+  if (!data || data.load.state === "loading") return null;
+  if (!data.load.result.ok) return <span className="freshness-pill freshness-pill-warn">Data unavailable</span>;
+  return <span className="freshness-pill">Data: {formatUtc(data.load.result.index.status.last_ingest_at)}</span>;
+}
+
+function SiteHeader() {
+  const loc = useLocation();
+  const isCheck = Boolean(matchPath("/check", loc.pathname));
+  return (
+    <header className="site-header">
+      <nav>
+        <Link to="/" className="brand-link">
+          <BrandMark />
+          Edge Watchlist
+        </Link>
+        <div className="nav-links">
+          <Link to="/check" className={isCheck ? "nav-link is-active" : "nav-link"} aria-current={isCheck ? "page" : undefined}>
+            Check devices
+          </Link>
+          <a href="/coverage.html" className="nav-link">
+            Coverage
+          </a>
+        </div>
+        <div className="nav-meta">
+          <DataFreshnessPill />
+          <a href="https://github.com/Doogit/EdgeWatchlist/releases" rel="noreferrer" className="nav-cli-link">
+            Releases
+          </a>
+        </div>
+      </nav>
+    </header>
+  );
+}
 
 // Hash routes keep the page static: Netlify serves one index.html and no route reaches a server.
 // The provider holds the one data download and the device list for every route (U6.9).
@@ -12,11 +52,7 @@ export function App() {
   return (
     <DataProvider>
       <HashRouter>
-        <header>
-          <nav>
-            <Link to="/">Edge Watchlist</Link> <Link to="/check">Check devices</Link> <a href="/coverage.html">Coverage</a>
-          </nav>
-        </header>
+        <SiteHeader />
         <main>
           <Routes>
             <Route path="/" element={<Home />} />
@@ -25,6 +61,7 @@ export function App() {
             <Route path="*" element={<NotFound />} />
           </Routes>
         </main>
+        <SiteFooter />
         <RouteFocus />
       </HashRouter>
     </DataProvider>
@@ -33,12 +70,12 @@ export function App() {
 
 function NotFound() {
   return (
-    <>
+    <section className="not-found">
       <h1>Page not found</h1>
       <CoverageWindow />
       <p>
         <Link to="/">Back to the start</Link>
       </p>
-    </>
+    </section>
   );
 }

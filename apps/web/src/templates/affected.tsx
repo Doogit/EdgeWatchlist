@@ -92,7 +92,7 @@ function Eol({ lines }: { lines: string[] }) {
 
 function Product({ id, cve, product }: { id: string; cve: Obj; product: ProductBlock }) {
   return (
-    <div>
+    <div className="cve-product-card">
       <h3>{product.name}</h3>
       {product.unverified !== null ? (
         <Unverified id={id} cve={cve} />

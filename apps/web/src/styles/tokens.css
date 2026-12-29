@@ -1,0 +1,81 @@
+/* Precision Security Ledger design tokens and self-hosted OFL-1.1 fonts (IBM Plex Sans, IBM Plex Mono).
+   Colours are hex so tests read them back as rgb. --grid matches --bg and is kept for e2e/a11y.spec.ts A1.
+   Nothing carries meaning by colour alone, and no green is used on not_listed or unknown results. */
+
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-weight: 400;
+  font-display: swap;
+  src: url("@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-400-normal.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-weight: 500;
+  font-display: swap;
+  src: url("@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-500-normal.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-weight: 600;
+  font-display: swap;
+  src: url("@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-600-normal.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-weight: 400;
+  font-display: swap;
+  src: url("@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-normal.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-weight: 500;
+  font-display: swap;
+  src: url("@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-500-normal.woff2") format("woff2");
+}
+
+:root {
+  color-scheme: dark light;
+  --bg: #0d0f12;
+  --grid: #0d0f12;
+  --panel: #151920;
+  --panel-subtle: #1b202a;
+  --ink: #f1f3f5;
+  --muted: #9aa4b2;
+  --line: #262c36;
+  --control: #687687;
+  --accent: #6cb0ec;
+  --accent-ink: #0d0f12;
+  --warn: #e0b354;
+  --warn-bg: #262014;
+  --affected: #f07160;
+  --affected-bg: #2a1716;
+  --neutral-badge-bg: #1e242e;
+  --radius: 6px;
+  --radius-sm: 4px;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #f7f6f2;
+    --grid: #f7f6f2;
+    --panel: #ffffff;
+    --panel-subtle: #f0efe9;
+    --ink: #111418;
+    --muted: #4b5563;
+    --line: #d5d9e0;
+    --control: #66707d;
+    --accent: #14599d;
+    --accent-ink: #ffffff;
+    --warn: #855600;
+    --warn-bg: #fdf6e7;
+    --affected: #b83227;
+    --affected-bg: #fceeed;
+    --neutral-badge-bg: #eceef2;
+  }
+}
