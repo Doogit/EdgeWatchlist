@@ -3,11 +3,12 @@
 // live in component state only: never in a URL, storage or a request (rule 3, D-68). Anything that cannot be read
 // or compared is shown as unverified (rule 2). Every fetched string renders as text (rule 5). No success styling
 // on not_listed or unknown: a clean-looking result would be a claim this page cannot make.
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useMemo, useRef, useState } from "react";
 import { deviceEol } from "../../../packages/cli/src/eol.ts";
 import { type CheckDevice, type CheckItem, checkDevices, type DeviceRow, listedUpTo } from "./check.ts";
 import { AddDevice } from "./check-page.tsx";
 import type { Load } from "./data.tsx";
+import { extractSignalMap, sortAffectedBySignal, type ThreatSignal } from "./home-threats.ts";
 import { focusText } from "./page-focus.tsx";
 import { CveLink } from "./templates/links.tsx";
 
@@ -37,8 +38,14 @@ export function Checker({ load, onRetry, today, now }: { load: Load; onRetry: ()
 }
 
 const fix = (f: NonNullable<CheckItem["fix"]>) => (f.kind === "first_fixed" ? `fixed in ${f.version}` : listedUpTo(f.version));
+const epssLabel = (s: ThreatSignal | undefined) => (s && s.epss !== null ? `EPSS ${Math.round(s.epss * 1000) / 10}%` : null);
 
 export function CheckerResult({ load, row, today, now, onRetry }: { load: Load; row: DeviceRow | null; today: string; now: () => Date; onRetry: () => void }) {
+  const signalsById = useMemo(
+    () => (load.state === "done" && load.result.ok ? extractSignalMap(load.result.signals).byId : new Map<string, ThreatSignal>()),
+    [load],
+  );
+
   // The wrapper in Checker is the one live region; no role here, so nothing is announced twice.
   if (load.state === "loading") return <p className="muted">Loading the data…</p>;
   if (!load.result.ok) {
@@ -62,30 +69,46 @@ export function CheckerResult({ load, row, today, now, onRetry }: { load: Load; 
           Checked: {row.vendor} {row.product} {row.version}
         </p>
       </div>
-      <Verdict d={checked.devices[0]} catalog={load.result.catalog} today={today} />
+      <Verdict d={checked.devices[0]} catalog={load.result.catalog} signalsById={signalsById} today={today} />
       <p className="checker-explainer">{EXPLAINER}</p>
     </div>
   );
 }
 
-function CveItemList({ items }: { items: CheckItem[] }) {
+function CveItemList({ items, signalsById }: { items: CheckItem[]; signalsById: ReadonlyMap<string, ThreatSignal> }) {
   return (
     <ul className="checker-cve-list">
-      {items.map((i) => (
-        <li key={i.cve}>
-          <span className="checker-cve-id">{i.cve}</span>
-          <span className={i.verdict === "affected" ? "badge badge-affected" : "badge badge-unverified"}>
-            {i.verdict === "affected" ? "affected" : "unverified"}
-          </span>
-          {i.fix && <span className="muted">{fix(i.fix)}</span>}
-          <CveLink id={i.cve} />
-        </li>
-      ))}
+      {items.map((i) => {
+        const sig = signalsById.get(i.cve);
+        const epss = epssLabel(sig);
+        return (
+          <li key={i.cve}>
+            <span className="checker-cve-id">{i.cve}</span>
+            <span className={i.verdict === "affected" ? "badge badge-affected" : "badge badge-unverified"}>
+              {i.verdict === "affected" ? "affected" : "unverified"}
+            </span>
+            {sig?.kevAdded && <span className="badge badge-affected">KEV</span>}
+            {epss && <span className="badge badge-neutral">{epss}</span>}
+            {i.fix && <span className="muted">{fix(i.fix)}</span>}
+            <CveLink id={i.cve} />
+          </li>
+        );
+      })}
     </ul>
   );
 }
 
-function Verdict({ d, catalog, today }: { d: CheckDevice | undefined; catalog: unknown; today: string }) {
+function Verdict({
+  d,
+  catalog,
+  signalsById,
+  today,
+}: {
+  d: CheckDevice | undefined;
+  catalog: unknown;
+  signalsById: ReadonlyMap<string, ThreatSignal>;
+  today: string;
+}) {
   if (!d) return <p>Unverified: no result was produced, so we could not decide.</p>;
   if (d.status === "out_of_scope" || d.code === "vendor_product_unknown") return <p>We do not cover this product; this is not a clean result.</p>;
   if (d.code === "version_pattern_failed" || d.code === "row_invalid") {
@@ -101,7 +124,10 @@ function Verdict({ d, catalog, today }: { d: CheckDevice | undefined; catalog: u
   // not_listed, where its banner gives the date.
   const eolUnknown = (stale: boolean) => eol && (eol.status === "unknown" || stale) && <p className="muted">End-of-life status unknown{eol.as_of ? ` (as of ${eol.as_of})` : ""}.</p>;
 
-  const affected = d.items.filter((i) => i.verdict === "affected").sort((a, b) => (a.cve < b.cve ? -1 : 1));
+  const affected = sortAffectedBySignal(
+    d.items.filter((i) => i.verdict === "affected"),
+    signalsById,
+  );
   const unverified = d.items.filter((i) => i.verdict === "unverified").sort((a, b) => (a.cve < b.cve ? -1 : 1));
   const c = d.counts;
 
@@ -128,14 +154,14 @@ function Verdict({ d, catalog, today }: { d: CheckDevice | undefined; catalog: u
       <>
         {strip}
         {lines}
-        {affected.length > 0 && <CveItemList items={affected} />}
+        {affected.length > 0 && <CveItemList items={affected} signalsById={signalsById} />}
         {affected.length > 0 && unverified.length > 0 ? (
           <details className="checker-unverified-group">
             <summary>Show {unverified.length} unverified CVE record(s)</summary>
-            <CveItemList items={unverified} />
+            <CveItemList items={unverified} signalsById={signalsById} />
           </details>
         ) : (
-          unverified.length > 0 && <CveItemList items={unverified} />
+          unverified.length > 0 && <CveItemList items={unverified} signalsById={signalsById} />
         )}
         {eolUnknown(eol?.stale === true)}
       </>
