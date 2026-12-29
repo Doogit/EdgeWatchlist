@@ -188,7 +188,7 @@ button.button-secondary {
 .filter-pill {
   height: 2rem;
   padding: 0 0.75rem;
-  border: 1px solid var(--line);
+  border: 1px solid var(--control);
   border-radius: 999px;
   background: var(--panel);
   color: var(--muted);
@@ -620,21 +620,15 @@ h2:focus:not(:focus-visible),
 }
 
 @media (forced-colors: active) {
-  table,
-  form,
-  details,
-  .notice,
-  .checker,
-  .kpi-card,
-  .cve-header-card {
-    background-image: none;
-  }
-
   .filter-pill.is-active {
     background: Highlight;
     color: HighlightText;
     border-color: Highlight;
     forced-color-adjust: none;
+  }
+
+  .filter-pill.is-active:focus-visible {
+    outline-color: Highlight;
   }
 }
 

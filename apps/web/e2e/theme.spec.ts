@@ -155,8 +155,11 @@ test.describe("7. reduced motion", () => {
   test.use({ reducedMotion: "reduce" });
   test("nothing animates", async ({ page }) => {
     await page.goto("/");
-    const anim = await page.evaluate(() => getComputedStyle(document.querySelector("header nav a") as Element, "::before").animationName);
-    expect(anim).toBe("none");
+    const result = await page.evaluate(() => ({
+      running: document.getAnimations().length,
+      animated: [...document.querySelectorAll("*")].filter((el) => getComputedStyle(el).animationName !== "none").length,
+    }));
+    expect(result).toEqual({ running: 0, animated: 0 });
   });
 });
 

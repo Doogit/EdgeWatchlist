@@ -293,14 +293,14 @@ test("16. per-device verdict filter tabs filter rows and track aria-pressed", as
   expect(total).toBeGreaterThan(0);
 
   const affectedTab = first.getByRole("button", { name: /^Affected \(\d+\)$/ });
-  if ((await affectedTab.count()) > 0) {
-    const expected = Number(/\d+/.exec((await affectedTab.textContent()) ?? "")?.[0] ?? 0);
-    await affectedTab.click();
-    await expect(affectedTab).toHaveAttribute("aria-pressed", "true");
-    await expect(allTab).toHaveAttribute("aria-pressed", "false");
-    await expect(first.locator("tbody tr")).toHaveCount(expected);
-    for (const text of await first.locator("tbody td:nth-child(2)").allTextContents()) expect(text).toBe("Affected");
-    await allTab.click();
-    await expect(first.locator("tbody tr")).toHaveCount(total);
-  }
+  await expect(affectedTab).toBeVisible();
+  const expected = Number(/\d+/.exec((await affectedTab.textContent()) ?? "")?.[0] ?? 0);
+  expect(expected).toBeGreaterThan(0);
+  await affectedTab.click();
+  await expect(affectedTab).toHaveAttribute("aria-pressed", "true");
+  await expect(allTab).toHaveAttribute("aria-pressed", "false");
+  await expect(first.locator("tbody tr")).toHaveCount(expected);
+  for (const text of await first.locator("tbody td:nth-child(2)").allTextContents()) expect(text).toBe("Affected");
+  await allTab.click();
+  await expect(first.locator("tbody tr")).toHaveCount(total);
 });

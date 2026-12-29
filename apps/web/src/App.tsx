@@ -1,5 +1,5 @@
 import { useContext } from "react";
-import { HashRouter, Link, Route, Routes, useLocation } from "react-router";
+import { HashRouter, Link, matchPath, Route, Routes, useLocation } from "react-router";
 import { CheckPage } from "./check-page.tsx";
 import { BrandMark, formatUtc } from "./components/BrandMark.tsx";
 import { SiteFooter } from "./components/SiteFooter.tsx";
@@ -18,7 +18,7 @@ function DataFreshnessPill() {
 
 function SiteHeader() {
   const loc = useLocation();
-  const isCheck = loc.pathname === "/check";
+  const isCheck = Boolean(matchPath("/check", loc.pathname));
   return (
     <header className="site-header">
       <nav>

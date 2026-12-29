@@ -6,7 +6,7 @@ export function SiteFooter() {
       <div className="site-footer-inner">
         <p className="site-footer-note">Zero telemetry. Matching runs in your browser; your inventory never leaves this tab.</p>
         <nav aria-label="Footer" className="site-footer-links">
-          <a href="/coverage.html">Coverage</a>
+          <a href="/coverage.html">Vendor coverage</a>
           <a href="/coverage.html#method">Pilot method</a>
           <a href="https://github.com/Doogit/EdgeWatchlist/releases" rel="noreferrer">
             GitHub releases

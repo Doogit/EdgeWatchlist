@@ -108,7 +108,9 @@ test("H7. the built home page has no banned word in its hero, navigation or titl
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Which CVEs apply to the exact version you run.");
   const banned = /\b(safe|clear|AI-powered|AI)\b/i;
-  const texts = [await page.title(), await page.locator("header nav").textContent(), ...(await page.locator("main > h1, main > p").allTextContents())];
+  const heroTexts = await page.locator(".home-hero-copy, .cli-band").allTextContents();
+  expect(heroTexts.length).toBeGreaterThan(0);
+  const texts = [await page.title(), await page.locator("header nav").textContent(), ...heroTexts];
   for (const t of texts) expect(t).not.toMatch(banned);
   const cli = page.getByRole("link", { name: /CLI/ });
   await expect(cli).toHaveAttribute("href", "https://github.com/Doogit/EdgeWatchlist/releases");
