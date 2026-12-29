@@ -101,21 +101,21 @@
         0,
         0.1611
       ],
-      "unverified": 22,
-      "agreed": 13,
-      "agreement": 0.3714,
+      "unverified": 16,
+      "agreed": 19,
+      "agreement": 0.5429,
       "unvalidated": false,
       "skips": 8,
-      "affected_unverified": 14,
+      "affected_unverified": 10,
       "verdict_coverage": {
-        "definite": 13,
+        "definite": 19,
         "labels": 35,
-        "rate": 0.3714
+        "rate": 0.5429
       },
       "catalog_coverage": {
-        "with_pattern": 16,
+        "with_pattern": 34,
         "products": 38,
-        "rate": 0.4211
+        "rate": 0.8947
       }
     },
     {

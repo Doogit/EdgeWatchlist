@@ -579,6 +579,8 @@
      "h5.3.0"
     ]
    },
+   "version_pattern": "^QuTS hero h5\\.2\\.(?:0\\.(?:28[5-9]|29\\d)\\d|[1-9]\\d?\\.\\d{4})(?: build \\d{8})?$",
+   "version_hint": "QuTS hero with \"QuTS hero h\", e.g. QuTS hero h5.2.6.3195 build 20250715 (build optional). Only h5.2 from h5.2.0.2850 on is accepted; h5.3, h6.0, h5.1, h5.0, h4.5 and early h5.2.0 stay unverified.",
    "trains": [
     {
      "train": "*",
@@ -614,6 +616,8 @@
      "c5.0.0"
     ]
    },
+   "version_pattern": "^QuTS cloud c5\\.2\\.\\d{1,2}\\.\\d{4}(?: build \\d{8})?$",
+   "version_hint": "QuTScloud version with the \"QuTS cloud c\" prefix (two words), for example QuTS cloud c5.2.9.3468 build 20260413 (build optional). Only c5.2 is accepted; c5.1 and c5.0 stay unverified.",
    "trains": [
     {
      "train": "*",
@@ -644,6 +648,8 @@
      "2.2.0"
     ]
    },
+   "version_pattern": "^2\\.2\\.\\d{1,2}$",
+   "version_hint": "Three-part QES version on the 2.2 line, for example 2.2.0. Other lines stay unverified.",
    "trains": [
     {
      "train": "*",
@@ -713,6 +719,8 @@
      "1.8.2.923"
     ]
    },
+   "version_pattern": "^1\\.8\\.\\d{1,2}\\.\\d{1,4}$",
+   "version_hint": "Four-part version on the 1.8 line from App Center, for example 1.8.2.927 (leave off any date in parentheses). Other lines stay unverified.",
    "trains": [
     {
      "train": "*",
@@ -774,6 +782,8 @@
      "500.1.1.6"
     ]
    },
+   "version_pattern": "^500\\.1\\.\\d{1,2}(?:\\.\\d{1,3})?$",
+   "version_hint": "Version on the 500.1 line from App Center, for example 500.1.1.6 or 500.1.1 (leave off any date in parentheses). Other lines stay unverified.",
    "trains": [
     {
      "train": "*",
@@ -805,6 +815,8 @@
      "2.0.5.0906"
     ]
    },
+   "version_pattern": "^2\\.0\\.\\d{1,2}\\.\\d{1,4}$",
+   "version_hint": "Four-part firmware version on the 2.0 line, for example 2.0.5.0906. Other lines stay unverified.",
    "trains": [
     {
      "train": "*",
@@ -836,6 +848,8 @@
      "2.4.1"
     ]
    },
+   "version_pattern": "^2\\.4\\.\\d{1,2}$",
+   "version_hint": "Three-part version on the 2.4 line from App Center, for example 2.4.1 (leave off any date in parentheses). Other lines stay unverified.",
    "trains": [
     {
      "train": "*",
@@ -868,6 +882,8 @@
      "3.3.3"
     ]
    },
+   "version_pattern": "^3\\.3\\.\\d{1,2}$",
+   "version_hint": "Three-part version on the 3.3 line from App Center, for example 3.3.3. Other lines stay unverified.",
    "trains": [
     {
      "train": "*",
@@ -928,6 +944,8 @@
      "1.2.1.1686"
     ]
    },
+   "version_pattern": "^1\\.2\\.\\d{1,2}\\.\\d{1,4}$",
+   "version_hint": "Four-part version on the 1.2 line from App Center, for example 1.2.1.1686. Other lines stay unverified.",
    "trains": [
     {
      "train": "*",
@@ -958,6 +976,8 @@
      "1.0.52"
     ]
    },
+   "version_pattern": "^1\\.0\\.\\d{1,3}$",
+   "version_hint": "Three-part version on the 1.0 line from App Center, for example 1.0.52 (leave off any date in parentheses). Other lines stay unverified.",
    "trains": [
     {
      "train": "*",
@@ -988,6 +1008,8 @@
      "3.13.1"
     ]
    },
+   "version_pattern": "^3\\.13\\.\\d{1,2}$",
+   "version_hint": "Three-part version on the 3.13 line from App Center, for example 3.13.1. Other lines stay unverified.",
    "trains": [
     {
      "train": "*",
@@ -1018,6 +1040,8 @@
      "6.6.8.20251023"
     ]
    },
+   "version_pattern": "^6\\.6\\.\\d{1,2}\\.\\d{8}$",
+   "version_hint": "Four-part version on the 6.6 line from App Center, for example 6.6.8.20251023. Other lines stay unverified.",
    "trains": [
     {
      "train": "*",
@@ -1048,6 +1072,8 @@
      "5.4.0"
     ]
    },
+   "version_pattern": "^5\\.4\\.\\d{1,2}$",
+   "version_hint": "Three-part version on the 5.4 line from App Center, for example 5.4.0. Other lines stay unverified.",
    "trains": [
     {
      "train": "*",
@@ -1109,6 +1135,8 @@
      "2.4.51"
     ]
    },
+   "version_pattern": "^2\\.4\\.\\d{1,3}$",
+   "version_hint": "Three-part version on the 2.4 line from App Center, for example 2.4.51. Other lines stay unverified.",
    "trains": [
     {
      "train": "*",
@@ -1139,6 +1167,8 @@
      "3.4.1"
     ]
    },
+   "version_pattern": "^3\\.4\\.\\d{1,2}$",
+   "version_hint": "Three-part version on the 3.4 line from App Center, for example 3.4.1. Other lines stay unverified.",
    "trains": [
     {
      "train": "*",
@@ -1175,6 +1205,8 @@
      "5.0.0"
     ]
    },
+   "version_pattern": "^5\\.1\\.\\d{1,2}(?: build \\d{8})?$",
+   "version_hint": "Three-part firmware version on the 5.1 line, for example 5.1.6 build 20250621 (build optional). Other lines stay unverified.",
    "trains": [
     {
      "train": "*",
@@ -1205,6 +1237,8 @@
      "2.7.4.14"
     ]
    },
+   "version_pattern": "^2\\.7\\.\\d{1,2}\\.\\d{1,3}$",
+   "version_hint": "Four-part version on the 2.7 line from App Center, for example 2.7.4.14. Other lines stay unverified.",
    "trains": [
     {
      "train": "*",
@@ -1235,6 +1269,8 @@
      "2.7.4"
     ]
    },
+   "version_pattern": "^2\\.7\\.\\d{1,2}(?:\\.\\d{1,4})?$",
+   "version_hint": "QVP version on the 2.7 line, for example 2.7.4 or 2.7.5.1691. Other lines stay unverified.",
    "trains": [
     {
      "train": "*",
@@ -1301,6 +1337,22 @@
    ],
    "basis": "QNAP QTS",
    "reviewed": "2026-12-14"
+  }
+ ],
+ "unverified_overrides": [
+  {
+   "cve_id": "CVE-2025-48725",
+   "products": ["quts-hero"],
+   "reason": "CNA data lists only h5.3 under defaultStatus unaffected without stating h5.2 is unaffected",
+   "evidence": "description says \"affect several QNAP operating system versions\" and solution names only \"QuTS hero h5.3.2.3354 build 20251225 and later\" without stating h5.2 is unaffected",
+   "reviewed": "2026-12-28"
+  },
+  {
+   "cve_id": "CVE-2025-59386",
+   "products": ["quts-hero"],
+   "reason": "CNA data lists only h5.3 under defaultStatus unaffected without stating h5.2 is unaffected",
+   "evidence": "description says \"affect several QNAP operating system versions\" and solution names only \"QuTS hero h5.3.2.3354 build 20251225 and later\" without stating h5.2 is unaffected",
+   "reviewed": "2026-12-28"
   }
  ]
 }
