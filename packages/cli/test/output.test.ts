@@ -780,6 +780,23 @@ Deno.test("U4.7 (+) CSV: a header row, one line per row and input row, schema_ve
   assert.ok(lines[1].startsWith('"1.1"'), lines[1]);
 });
 
+Deno.test("D-13: summary and both populated and header-only CSV state the actual coverage window", async () => {
+  const r = await result([HEADER, "Acme,fw-1,Fortinet,FortiOS,7.6.1,,,"]);
+  assert.ok(summaryLines(r).some((line) => line.includes("2024-01-01") && line.includes("KEV")));
+  const h = { ...await header(), coverage: { since: "2025-03-04", plus_kev: false } };
+  const [empty] = await buildClientFiles(r, h);
+  assert.ok(empty);
+  const emptyLines = empty.csv.slice(1).split("\r\n").filter(Boolean);
+  assert.equal(emptyLines.length, 1, empty.csv);
+  assert.ok(emptyLines[0].includes("coverage_since=2025-03-04"));
+  assert.ok(emptyLines[0].includes("coverage_plus_kev=false"));
+  const populated = await filesOf([HEADER, "Acme,fw-1,Fortinet,FortiOS,7.2.5,,,"]);
+  const dataLines = populated[0].csv.slice(1).split("\r\n").filter(Boolean);
+  assert.ok(dataLines.length > 1);
+  const values = cellsOf(dataLines[1]);
+  assert.deepEqual(values.slice(-2), ["2024-01-01", "true"]);
+});
+
 Deno.test("U4.7 C23 (-) hostile names: CSV cells from client, device and version are neutralised", async () => {
   const [f] = await filesOf([HEADER, '"=cmd|\' /C calc\'!A0","+fw\u001b[2J",Fortinet,FortiOS,7.2.5,,,']);
   assert.ok(!f.csv.includes("\u001b"), "raw ESC in CSV");
@@ -1201,7 +1218,8 @@ Deno.test("U4.7 r1 C-S3 K-S2 (+) csv-spec 7: BOM, CRLF, the column order, fix te
   assert.ok(f.csv.endsWith("\r\n"));
   assert.ok(!/[^\r]\n/.test(f.csv), "every line end is CRLF");
   const lines = f.csv.slice(1).split("\r\n").filter((l) => l !== "");
-  assert.deepEqual(cellsOf(lines[0]), SPEC_COLUMNS);
+  assert.deepEqual(cellsOf(lines[0]).slice(0, SPEC_COLUMNS.length), SPEC_COLUMNS);
+  assert.deepEqual(cellsOf(lines[0]).slice(SPEC_COLUMNS.length), ["coverage_since=2024-01-01", "coverage_plus_kev=true"]);
   const rows = (f.json as Json).rows as Json[];
   let withFix = 0;
   let withReasons = 0;

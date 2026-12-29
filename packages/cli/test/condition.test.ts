@@ -264,11 +264,11 @@ function walk(dir: string, prefix = ""): string[] {
 
 const cells = (line: string): string[] => line.slice(1, -1).split('","').map((c) => c.replaceAll('""', '"'));
 
-Deno.test("U4.14 (+) CSV: condition and upgrade_url are the last two columns; values match the JSON; blank for null", async () => {
+Deno.test("U4.14 (+) CSV: condition and upgrade_url precede the coverage columns; values match the JSON; blank for null", async () => {
   const f = await file({ cna: V31_NET_NOLOGIN, upgrade: GOOD, lines: [...ROW, "Acme,fw-2,Fortinet,FortiOS,7.6.1,,,"] });
   const lines = f.csv.slice(1).split("\r\n").filter((l) => l !== "");
   const head = cells(lines[0]);
-  assert.deepEqual(head.slice(-3), ["ack_note", "condition", "upgrade_url"]);
+  assert.deepEqual(head.slice(-5), ["ack_note", "condition", "upgrade_url", "coverage_since=2024-01-01", "coverage_plus_kev=true"]);
   assert.deepEqual(head.slice(0, 5), ["schema_version", "generated_at", "data_seq", "data_as_of", "line"]);
   const rows = f.json.rows as Json[];
   assert.ok(rows.length > 0);
@@ -284,9 +284,9 @@ Deno.test("U4.14 (+) CSV: condition and upgrade_url are the last two columns; va
   const store = await checkStore();
   const g = await filesOf(store, [...ROW, "Acme,bad-02,Nope,Nothing,1.0.0,,,"]);
   const gl = g.csv.slice(1).split("\r\n").filter((l) => l !== "");
-  assert.equal(cells(gl.at(-1) as string).at(-1), "");
-  assert.equal(cells(gl.at(-1) as string).at(-2), "");
-  assert.equal(cells(gl[0]).at(-2), "condition");
+  assert.equal(cells(gl.at(-1) as string)[head.indexOf("upgrade_url")], "");
+  assert.equal(cells(gl.at(-1) as string)[head.indexOf("condition")], "");
+  assert.equal(cells(gl[0])[head.indexOf("condition")], "condition");
 });
 
 // ---------------------------------------------------------------------------------------------
