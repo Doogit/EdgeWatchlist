@@ -347,6 +347,9 @@ const THIN = new Set([
   "watchguard-ap",
   "watchguard-system-manager",
   "pfsense-pkg-frr",
+  // 2 audited Cisco products (2026-12-28): no entries in pilot-cves.json.
+  "cisco-nexus-dashboard-insights",
+  "cisco-industrial-ethernet-switches",
 ]);
 const X = (slug: string, pattern: string, hint: string, accept: string[], reject: string[], mentions: string[] = []): PatternCase => ({
   slug,
@@ -578,6 +581,23 @@ PATTERNS.push(
   X("cisco-umbrella-insights-virtual-appliance", String.raw`^\d\.\d{1,2}(?:\.\d{1,2})?$`, "Release as the Umbrella dashboard shows it, for example 2.5.6 or 2.7.",
     ["2.5.6","2.7"],
     ["2","2.5.6.1","v2.5.6"]),
+  // 2 audited Cisco products (2026-12-28): non-contradictory exact lists verified against live Cisco vendor-parts.
+  X(
+    "cisco-nexus-dashboard-insights",
+    String.raw`^(?:(?:2\.2\.2|5\.(?:0\.1|1\.0))\.\d{1,3}|6\.\d\.\d{1,2})$`,
+    "NDI release number (for example 6.4.1, or 5.1.0.135 on 5.x and 2.2.2.126 on 2.2), not the Nexus Dashboard OS version",
+    ["6.4.1", "6.4.2", "6.3.1", "6.0.1", "5.1.0.135", "5.0.1.150", "2.2.2.126"],
+    ["6.3.1.15", "6.3", "3.0(1f)", "3.1.1", "v6.4.1", "5.2.0.1"],
+    ["5.x", "2.2"],
+  ),
+  X(
+    "cisco-industrial-ethernet-switches",
+    String.raw`^1\.(?:[1-36]|[78]\.\d{1,2}[a-z]?|9\.[1-9]\d?[a-z]?)$`,
+    "Cisco IE 1000 firmware version (for example 1.9.5, 1.9.2a or 1.6); IE 2000/3000/4000 IOS/IOS XE switches stay unverified",
+    ["1.9.5", "1.9.6", "1.9.2a", "1.9.1", "1.8.2", "1.7.0", "1.6", "1.1"],
+    ["1.4", "1.5", "1.6.0", "1.7", "1.9.0", "15.2(7)E", "17.9.1", "v1.9.5"],
+    ["1000", "2000", "3000", "4000"],
+  ),
 );
 
 // Ubiquiti (2026-12-12): the hosted CNA records for these products write plain three-part semver with no suffix,
@@ -1323,9 +1343,9 @@ for (const c of PATTERNS.filter((c) => c.hint))
   });
 
 // P6 also holds the empty-on-purpose hints (6: Meraki MR left the list when it was held in U2.4e; the UniFi gateway products, Meraki MX and SonicOS got a hint); null or absent, as the lint rejects an empty string.
-test("P6: the 44 U2.4e products, QuMagie, QTS, FortiPortal, SMA 100, FortiWeb, FortiADC, SonicWall Email Security, Meraki MX, SonicOS, the 17 Ubiquiti ones, the 12 earlier ones, the 11 audited Ubiquiti ones, the 13 audited Fortinet ones, the 18 audited QNAP ones, and the 7 audited Ubiquiti/WatchGuard/pfSense ones carry a pattern; the 30 held products carry none; 5 hints stay empty", () => {
-  assert.equal(PATTERNS.length, 131);
-  assert.equal(new Set(PATTERNS.map((c) => c.slug)).size, 131);
+test("P6: the 44 U2.4e products, QuMagie, QTS, FortiPortal, SMA 100, FortiWeb, FortiADC, SonicWall Email Security, Meraki MX, SonicOS, the 17 Ubiquiti ones, the 12 earlier ones, the 11 audited Ubiquiti ones, the 13 audited Fortinet ones, the 18 audited QNAP ones, the 7 audited Ubiquiti/WatchGuard/pfSense ones, and the 2 audited Cisco ones carry a pattern; the 30 held products carry none; 5 hints stay empty", () => {
+  assert.equal(PATTERNS.length, 133);
+  assert.equal(new Set(PATTERNS.map((c) => c.slug)).size, 133);
   assert.equal(HELD_NO_PATTERN.length, 30);
   for (const c of PATTERNS) assert.equal(typeof get(c.slug).version_pattern, "string", `${c.slug} has no pattern`);
   assert.equal(new Set(EMPTY_HINTS).size, 5);
@@ -2395,6 +2415,64 @@ for (const [id, entries, slug, version, accepted, want, filedByVendor] of [
     assert.equal(typeof vp, "string", "version_pattern not set");
     assert.equal(new RegExp(vp as string).test(version), accepted, `pattern ${accepted ? "accepts" : "rejects"} ${version}`);
     const normalized = entries.map((a) => normalizeEntry(a, { filedByVendor }));
+    assert.equal(evaluate(normalized, { version, versionPattern: vp as string }).status, want);
+  });
+
+// Batch 5 audited Cisco pins (2026-12-28): real-record evaluation checks for the 2 newly patterned Cisco products.
+const ciscoExact = (product: string, ...versions: string[]): CnaAffected[] => [
+  { vendor: "Cisco", product, defaultStatus: "unknown", versions: versions.map((version) => ({ status: "affected", version })) },
+];
+const NDI_20041 = ciscoExact(
+  "Cisco Nexus Dashboard Insights",
+  "2.2.2.125",
+  "2.2.2.126",
+  "5.0.1.150",
+  "5.0.1.154",
+  "5.1.0.131",
+  "5.1.0.135",
+  "6.0.1",
+  "6.0.2",
+  "6.1.1",
+  "6.1.2",
+  "6.1.3",
+  "6.2.1",
+  "6.2.2",
+  "6.3.1",
+  "6.4.1",
+);
+const IE1000_20177 = ciscoExact(
+  "Cisco Industrial Ethernet Switches",
+  "1.1",
+  "1.2",
+  "1.3",
+  "1.6",
+  "1.7.0",
+  "1.8.0",
+  "1.8.1",
+  "1.8.2",
+  "1.9.1",
+  "1.9.2",
+  "1.9.2a",
+  "1.9.3",
+  "1.9.4",
+  "1.9.5",
+);
+for (const [id, entries, slug, version, accepted, want] of [
+  ["CVE-2026-20041", NDI_20041, "cisco-nexus-dashboard-insights", "6.4.1", true, "affected"],
+  ["CVE-2026-20041", NDI_20041, "cisco-nexus-dashboard-insights", "5.1.0.135", true, "affected"],
+  ["CVE-2026-20041", NDI_20041, "cisco-nexus-dashboard-insights", "6.4.2", true, "not_listed"],
+  ["CVE-2026-20041", NDI_20041, "cisco-nexus-dashboard-insights", "3.0(1f)", false, "unverified"],
+  ["CVE-2026-20177", IE1000_20177, "cisco-industrial-ethernet-switches", "1.9.5", true, "affected"],
+  ["CVE-2026-20177", IE1000_20177, "cisco-industrial-ethernet-switches", "1.9.2a", true, "affected"],
+  ["CVE-2026-20177", IE1000_20177, "cisco-industrial-ethernet-switches", "1.6", true, "affected"],
+  ["CVE-2026-20177", IE1000_20177, "cisco-industrial-ethernet-switches", "1.9.6", true, "not_listed"],
+  ["CVE-2026-20177", IE1000_20177, "cisco-industrial-ethernet-switches", "15.2(7)E", false, "unverified"],
+] as const)
+  test(`N5 evaluate: ${id} ${slug} ${version} is ${want}${accepted ? "" : " (pattern rejects it)"}`, () => {
+    const vp = get(slug).version_pattern;
+    assert.equal(typeof vp, "string", "version_pattern not set");
+    assert.equal(new RegExp(vp as string).test(version), accepted, `pattern ${accepted ? "accepts" : "rejects"} ${version}`);
+    const normalized = entries.map((a) => normalizeEntry(a, { filedByVendor: true }));
     assert.equal(evaluate(normalized, { version, versionPattern: vp as string }).status, want);
   });
 
