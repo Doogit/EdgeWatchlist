@@ -1,3 +1,4 @@
+import { CoverageWindow } from "./coverage-window.tsx";
 import { useContext } from "react";
 import { HashRouter, Link, matchPath, Route, Routes, useLocation } from "react-router";
 import { CheckPage } from "./check-page.tsx";
@@ -71,6 +72,7 @@ function NotFound() {
   return (
     <section className="not-found">
       <h1>Page not found</h1>
+      <CoverageWindow />
       <p>
         <Link to="/">Back to the start</Link>
       </p>

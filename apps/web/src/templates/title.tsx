@@ -1,5 +1,6 @@
 // U6.9 section 1: what the record is and its status, the data's date and any notice about the whole page.
 // Every fetched string is escaped and rendered as text (rule 5).
+import { CoverageWindow } from "../coverage-window.tsx";
 import type { ReactNode } from "react";
 import { isDate } from "../../../../packages/display/src/eol.ts";
 import { escapeVisible, ROUTE_MAX } from "./escape.ts";
@@ -42,6 +43,7 @@ export function Title({ id, cve, vendorNames, notices }: { id: string; cve: Obj 
           )}
         </div>
       )}
+      <CoverageWindow />
       {notices}
     </section>
   );

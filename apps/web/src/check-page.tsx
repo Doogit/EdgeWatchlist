@@ -2,6 +2,7 @@
 // lives in memory (the App-level provider, data.tsx) and in a file the user saves and opens themselves. Nothing typed here is sent
 // or kept by the browser (rule 3, D-68). A CVE link in the results puts only the CVE ID in the address fragment and the
 // browser history, never a version or a device. Every fetched string renders as text (rule 5).
+import { CoverageWindow } from "./coverage-window.tsx";
 import { type ChangeEvent, memo, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import {
   type CheckDevice,
@@ -155,6 +156,7 @@ export function CheckPage() {
       <div className="page-header-row">
         <div>
           <h1>Check your devices</h1>
+          <CoverageWindow />
           <p className="muted">
             The page downloads the whole public data set, the same files for everyone, and checks your devices here in the browser. Your device list is not
             sent anywhere; save it to a file to keep it.
