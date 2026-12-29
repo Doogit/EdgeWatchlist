@@ -283,6 +283,8 @@ const PATTERNED_LATER = new Set([
   "aircontrol",
   "watchguard-ap",
   "watchguard-system-manager",
+  "cisco-nexus-dashboard-insights",
+  "cisco-industrial-ethernet-switches",
 ]);
 for (const n of NEW)
   test(`NP1: ${n.slug} is in ${n.vendor}.json with its name, kind and aliases${PATTERNED_LATER.has(n.slug) ? "" : ", and no pattern or hint"}`, () => {
