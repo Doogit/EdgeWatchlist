@@ -1,5 +1,6 @@
 // U6.7 home page: split hero + quick one-device checker, searchable/paginated lowest-version table, and CLI callout.
 // Reads the one shared data download (data.tsx); nothing it shows is sent anywhere and no version goes in a URL (rule 3, D-68).
+import { CoverageWindow } from "../coverage-window.tsx";
 import { type ReactElement, useMemo, useRef, useState } from "react";
 import { readCatalog, staleWarning } from "../check.ts";
 import { type Load, useData } from "../data.tsx";
@@ -64,6 +65,7 @@ export function SafeTable({ load, onRetry, today, now }: { load: Load; onRetry: 
       <h2 id={TITLE_ID}>Lowest version with no listed CVE</h2>
       {/* Mounted in every state, so a screen reader announces the change to "loading". */}
       <p role="status">{loading ? "Loading the table…" : ""}</p>
+      {loading && <CoverageWindow />}
       {!loading && <Loaded load={load} onRetry={retry} now={now} today={today} />}
     </div>
   );
@@ -99,6 +101,7 @@ function Loaded({ load, onRetry, today, now }: { load: Load & { state: "done" };
   if (!load.result.ok || !view.ok) {
     return (
       <div className="notice" role="alert">
+        <CoverageWindow />
         <p>Could not load the table. Check your connection; the CLI works offline.</p>
         <button type="button" onClick={onRetry}>
           Try again
