@@ -155,6 +155,13 @@ const CSV_COLUMNS = [
   "condition", "upgrade_url",
 ] as const;
 
+// The final two header cells carry their values so a valid, header-only CSV still states its window.
+// Keep the existing columns and their order stable for positional readers.
+const coverageColumns = (header: OutputHeader) => [
+  `coverage_since=${header.coverage.since}`,
+  `coverage_plus_kev=${header.coverage.plus_kev}`,
+] as const;
+
 /** Spaces, tabs and NBSP, as the CSV reader trims (csv-spec section 3). */
 const isTrimmed = (c: number) => c === 0x20 || c === 0x09 || c === 0xa0;
 function trimCell(s: string): string {
@@ -365,7 +372,7 @@ function byPriority(a: CheckItem, b: CheckItem): number {
 function toCsv(header: OutputHeader, g: Group): string {
   const lines = [...g.rows, ...g.input_rows].sort((a, b) => (a.line as number) - (b.line as number));
   const text = (v: unknown): string => (v === null || v === undefined ? "" : Array.isArray(v) ? v.join(" ") : String(v));
-  const out = [CSV_COLUMNS.map(csvCell).join(",")];
+  const out = [[...CSV_COLUMNS, ...coverageColumns(header)].map(csvCell).join(",")];
   for (const r of lines) {
     const cells: Record<(typeof CSV_COLUMNS)[number], unknown> = {
       schema_version: OUTPUT_SCHEMA_VERSION,
@@ -394,7 +401,7 @@ function toCsv(header: OutputHeader, g: Group): string {
       condition: r.condition,
       upgrade_url: r.upgrade_url,
     };
-    out.push(CSV_COLUMNS.map((c) => csvCell(text(cells[c]))).join(","));
+    out.push([...CSV_COLUMNS.map((c) => csvCell(text(cells[c]))), csvCell(header.coverage.since), csvCell(String(header.coverage.plus_kev))].join(","));
   }
   // A BOM so spreadsheet tools read the file as UTF-8; CRLF line ends (RFC 4180).
   return `${BOM}${out.join("\r\n")}\r\n`;
@@ -451,6 +458,11 @@ export function summaryLines(result: CheckResult): string[] {
     `Devices assumed internet-facing: ${n((d) => d.row !== null && d.status !== "out_of_scope" && d.row.internetFacing === undefined)}. Merged client spellings: ${result.warnings.filter((w) => w.code === "client_spelling_merged").length}.`,
     `Devices: ${n((d) => !isInputRow(d))}. Affected: ${c.affected}, unverified: ${c.unverified}, not affected: ${c.not_affected}, not listed: ${c.not_listed}.`,
   ];
+  const coverage = result.index?.coverage;
+  if (isObj(coverage) && typeof coverage.since === "string" && typeof coverage.plus_kev === "boolean") {
+    const { since, plus_kev } = coverage;
+    lines.unshift(`Coverage window: CVEs since ${since}; ${plus_kev ? "includes older CISA KEV entries" : "older CISA KEV entries not included"}.`);
+  }
   const pairs = new Map<string, { shown: string; count: number; line: number }>();
   for (const d of ds) {
     if (d.code !== "vendor_product_unknown" || !d.row) continue;
