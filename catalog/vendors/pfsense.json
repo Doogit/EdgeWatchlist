@@ -257,6 +257,8 @@
      "2.1.2_1"
     ]
    },
+   "version_pattern": "^2\\.\\d{1,2}\\.\\d{1,2}(_\\d{1,2})?$",
+   "version_hint": "The pfSense FRR package version 2.x (for example 2.0.2_1 or 2.1.2_1)",
    "trains": [
     {
      "train": "*",
