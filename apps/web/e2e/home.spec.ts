@@ -1,7 +1,7 @@
 // U6.7 PR 2 expected behaviour: the home page's lowest-version table in a real browser, with same-origin /data/
 // served from a real-shaped data set (the route guard fails the test on any other request).
 import AxeBuilder from "@axe-core/playwright";
-import { publishedFiles } from "./dataset.ts";
+import { build, publishedFiles } from "./dataset.ts";
 import { DATA_PREFIX, expect, hiddenChannels, test } from "./guard.ts";
 
 const files = publishedFiles(new Date().toISOString());
@@ -126,4 +126,53 @@ test("H8. no script, stylesheet, preload or preconnect link points off-origin", 
   }, origin);
   expect(off).toEqual([]);
   expect(await hiddenChannels(page)).toEqual([]);
+});
+
+test.describe("table filtering and pagination", () => {
+  const manyRows = Array.from({ length: 30 }, (_, i) => ({
+    product: i < 20 ? "fortios" : "fireware-os",
+    train: `${i + 1}.0`,
+    lowest_clear: i % 3 === 0 ? null : `${i + 1}.0.1`,
+    lowest_clear_kind: i % 3 === 0 ? null : "first_fixed",
+    status: i % 3 === 0 ? "unmapped" : "clear_from",
+    cves: 1,
+    not_listed: 0,
+    as_of: new Date().toISOString(),
+    coverage: { since: "2024-01-01", plus_kev: true },
+  }));
+  const many = publishedFiles(new Date().toISOString(), {
+    ...build(),
+    safeVersions: { schema_version: "1.1", coverage: { since: "2024-01-01", plus_kev: true }, rows: manyRows },
+  });
+  test.use({ dataFiles: many });
+
+  test("H9. vendor pills, search, hide-unmapped toggle, empty state, and 25-row pagination with keyboard focus", async ({ page }) => {
+    await page.goto("/");
+    const region = page.locator(".safe-table-region");
+    await expect(region.locator("table.safe-table tbody tr")).toHaveCount(25);
+    await expect(region.getByText("Showing 1–25 of 30")).toBeVisible();
+
+    // Pagination Next -> page 2 (5 rows), disabling Next and moving focus to .pagination-bar.
+    const next = region.getByRole("button", { name: "Next" });
+    await next.focus();
+    await page.keyboard.press("Enter");
+    await expect(region.locator("table.safe-table tbody tr")).toHaveCount(5);
+    await expect(region.getByText("Page 2 of 2")).toBeVisible();
+    await expect(region.locator(".pagination-bar")).toBeFocused();
+
+    // Vendor filter pill updates aria-pressed and resets to page 1.
+    const wg = region.getByRole("button", { name: "WatchGuard" });
+    await wg.click();
+    await expect(wg).toHaveAttribute("aria-pressed", "true");
+    await expect(region.locator("table.safe-table tbody tr")).toHaveCount(10);
+
+    // Hide unmapped / unverified checkbox hides cause rows.
+    await region.getByLabel(/Hide unmapped \/ unverified/).check();
+    await expect(region.locator("table.safe-table tbody tr")).toHaveCount(7);
+
+    // Search filters rows and shows empty state when nothing matches.
+    await region.getByLabel("Filter products").fill("no-such-product");
+    await expect(region.locator("table.safe-table tbody tr")).toHaveCount(0);
+    await expect(region.getByText("No products match the current filter.")).toBeVisible();
+  });
 });

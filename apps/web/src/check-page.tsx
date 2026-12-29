@@ -290,14 +290,13 @@ function DataStatus({ load, onCancel, onRetry }: { load: Load; onCancel: () => v
   );
 }
 
-/** `showName`, `submitLabel`, and `clearOnSubmit` let the home page's one-device checker reuse the form. */
+/** `showName` and `submitLabel` let the home page's one-device checker reuse the form without the Name field. */
 export function AddDevice({
   catalog,
   onAdd,
   showName = true,
   submitLabel = "Add",
-  clearOnSubmit = true,
-}: { catalog: unknown; onAdd: (r: DeviceRow) => void; showName?: boolean; submitLabel?: string; clearOnSubmit?: boolean }) {
+}: { catalog: unknown; onAdd: (r: DeviceRow) => void; showName?: boolean; submitLabel?: string }) {
   const vendors = useMemo(() => readCatalog(catalog) ?? [], [catalog]);
   const [vendor, setVendor] = useState("");
   const [product, setProduct] = useState("");
@@ -308,10 +307,8 @@ export function AddDevice({
   const submit = () => {
     if (!v || !p || version.trim() === "") return;
     onAdd(name.trim() === "" ? { vendor: v.name, product: p.name, version } : { vendor: v.name, product: p.name, version, name });
-    if (clearOnSubmit) {
-      setVersion("");
-      setName("");
-    }
+    setVersion("");
+    setName("");
   };
   return (
     <form
@@ -444,8 +441,9 @@ type VerdictFilter = "all" | CheckItem["verdict"];
 function DeviceDetail({ d }: { d: CheckDevice }) {
   const [filter, setFilter] = useState<VerdictFilter>("all");
   const sorted = useMemo(() => [...d.items].sort((a, b) => ORDER[a.verdict] - ORDER[b.verdict] || (a.cve < b.cve ? -1 : 1)), [d.items]);
-  const visible = filter === "all" ? sorted : sorted.filter((it) => it.verdict === filter);
   const c = d.counts;
+  const activeFilter: VerdictFilter = filter === "all" || c[filter] > 0 ? filter : "all";
+  const visible = activeFilter === "all" ? sorted : sorted.filter((it) => it.verdict === activeFilter);
   const tabs: { key: VerdictFilter; label: string; count: number }[] = [
     { key: "all", label: "All", count: d.items.length },
     { key: "affected", label: "Affected", count: c.affected },
@@ -466,14 +464,15 @@ function DeviceDetail({ d }: { d: CheckDevice }) {
                 <button
                   key={t.key}
                   type="button"
-                  className={filter === t.key ? "filter-pill is-active" : "filter-pill"}
+                  className={activeFilter === t.key ? "filter-pill is-active" : "filter-pill"}
+                  aria-pressed={activeFilter === t.key}
                   onClick={() => setFilter(t.key)}
                 >
                   {t.label} ({t.count})
                 </button>
               ))}
           </fieldset>
-          <table className="card-table" role="table">
+          <table className="card-table cve-results-table" role="table">
             <CardHead heads={RESULT_HEADS} />
             <tbody role="rowgroup">
               {visible.map((it) => (

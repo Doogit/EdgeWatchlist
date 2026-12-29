@@ -5,6 +5,7 @@ import { readCatalog, staleWarning } from "../check.ts";
 import { type Load, useData } from "../data.tsx";
 import { Checker } from "../home-checker.tsx";
 import { tableView } from "../home-table.ts";
+import { focusText } from "../page-focus.tsx";
 import { PILOT_TEXT } from "../pilot.ts";
 import { MethodLink, ReleasesLink } from "../templates/links.tsx";
 
@@ -30,6 +31,7 @@ export function Home() {
             <li>Zero telemetry</li>
           </ul>
           <div className="hero-actions">
+            {/* Static hash link so <Home /> can be server-rendered standalone in unit tests without a Router wrapper. */}
             <a href="/#/check" className="button-secondary">
               Check multiple devices
             </a>
@@ -120,6 +122,11 @@ function Loaded({ load, onRetry, today, now }: { load: Load & { state: "done" };
   const start = at * SAFE_PAGE_SIZE;
   const shown = filtered.slice(start, start + SAFE_PAGE_SIZE);
   const showToolbar = view.rows.length > SAFE_PAGE_SIZE || vendors.length > 1;
+  // When Previous/Next disables itself at either end, move focus to the pagination bar so keyboard users stay oriented.
+  const turn = (to: number, button: HTMLButtonElement) => {
+    setPage(to);
+    if (to === 0 || to === pages - 1) focusText(button.closest<HTMLElement>(".pagination-bar"));
+  };
 
   // biome-ignore-start lint/a11y/noRedundantRoles: the cards below 640px change the CSS display, which drops native table roles in some browsers
   return (
@@ -143,6 +150,7 @@ function Loaded({ load, onRetry, today, now }: { load: Load & { state: "done" };
               <button
                 type="button"
                 className={vendorFilter === "all" ? "filter-pill is-active" : "filter-pill"}
+                aria-pressed={vendorFilter === "all"}
                 onClick={() => {
                   setVendorFilter("all");
                   setPage(0);
@@ -155,6 +163,7 @@ function Loaded({ load, onRetry, today, now }: { load: Load & { state: "done" };
                   key={v}
                   type="button"
                   className={vendorFilter === v ? "filter-pill is-active" : "filter-pill"}
+                  aria-pressed={vendorFilter === v}
                   onClick={() => {
                     setVendorFilter(v);
                     setPage(0);
@@ -234,13 +243,13 @@ function Loaded({ load, onRetry, today, now }: { load: Load & { state: "done" };
             {filtered.length < view.rows.length ? ` (${view.rows.length} total)` : ""}
           </span>
           <div className="pagination-actions">
-            <button type="button" className="button-subtle" disabled={at === 0} onClick={() => setPage(at - 1)}>
+            <button type="button" className="button-subtle" disabled={at === 0} onClick={(e) => turn(at - 1, e.currentTarget)}>
               Previous
             </button>
             <span>
               Page {at + 1} of {pages}
             </span>
-            <button type="button" className="button-subtle" disabled={at >= pages - 1} onClick={() => setPage(at + 1)}>
+            <button type="button" className="button-subtle" disabled={at >= pages - 1} onClick={(e) => turn(at + 1, e.currentTarget)}>
               Next
             </button>
           </div>

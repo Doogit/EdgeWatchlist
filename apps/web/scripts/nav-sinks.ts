@@ -40,7 +40,7 @@ const SINKS: Record<string, RegExp> = {
   computed: /\[\s*["'`](?:location|open|href|src|action|assign|replace|navigate|pushState|replaceState)["'`]\s*\]/g,
 };
 
-// Reviewed counts for the current bundle (React DOM 18.3.1, React Router 7.18.7 and the app; reviewed 2026-12-21).
+// Reviewed counts for the current bundle (React DOM 18.3.1, React Router 7.18.8 and the app; reviewed 2026-12-28).
 // Change only as the README's "Dependencies" section says.
 export const ALLOWED: Record<string, number> = {
   history: 3, // React Router's browser history: pushState and replaceState, same-origin only by the browser's rule.

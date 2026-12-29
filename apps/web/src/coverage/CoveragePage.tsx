@@ -1,9 +1,7 @@
+import { BrandMark, formatUtc } from "../components/BrandMark.tsx";
 import { SiteFooter } from "../components/SiteFooter.tsx";
 import { PILOT_TEXT } from "../pilot.ts";
 import type { CoverageData, VendorAccuracy } from "./data.ts";
-
-// "2026-12-07T06:00:00Z" -> "2026-12-07 06:00 UTC". Fixed format, so the build gives the same text anywhere.
-const utc = (iso: string) => `${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC`;
 
 // Published product strings often start with the vendor ("Cisco Webex Meetings"): name it once.
 const productLabel = (vendor: string, product: string) =>
@@ -28,11 +26,7 @@ export function CoveragePage({ data }: { data: CoverageData }) {
       <header className="site-header">
         <nav>
           <a href="/" className="brand-link">
-            <svg className="brand-mark" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
-              <circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" strokeWidth="1.5" opacity="0.45" />
-              <circle cx="10" cy="10" r="4.5" fill="none" stroke="currentColor" strokeWidth="1.5" opacity="0.75" />
-              <circle cx="10" cy="10" r="1.75" fill="currentColor" />
-            </svg>
+            <BrandMark />
             Edge Watchlist
           </a>
           <div className="nav-links">
@@ -44,7 +38,7 @@ export function CoveragePage({ data }: { data: CoverageData }) {
             </a>
           </div>
           <div className="nav-meta">
-            <span className="freshness-pill">Data: {utc(data.lastIngestAt)}</span>
+            <span className="freshness-pill">Data: {formatUtc(data.lastIngestAt)}</span>
             <a href="https://github.com/Doogit/EdgeWatchlist/releases" rel="noreferrer" className="nav-cli-link">
               Releases
             </a>
@@ -183,7 +177,7 @@ export function CoveragePage({ data }: { data: CoverageData }) {
 
         <h2>Freshness</h2>
         <p>
-          Data as of {utc(data.generatedAt)}. Last CVE update {utc(data.lastIngestAt)}. This page is rebuilt only when
+          Data as of {formatUtc(data.generatedAt)}. Last CVE update {formatUtc(data.lastIngestAt)}. This page is rebuilt only when
           the site is deployed, so the checker's data can be newer.
         </p>
       </main>
