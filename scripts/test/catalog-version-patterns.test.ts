@@ -339,10 +339,11 @@ const THIN = new Set([
   "qvr-firmware",
   "qvr-pro",
   "qvp",
-  // 7 audited Ubiquiti, WatchGuard and pfSense products (2026-12-28): no entries in pilot-cves.json.
+  // 7 audited Ubiquiti, WatchGuard and pfSense products (2026-12-28): fewer than 3 distinct version strings in pilot-cves.json.
   "unifi-gateways",
   "unifi-access-points",
   "aircontrol",
+  "unifi-network-application",
   "watchguard-ap",
   "watchguard-system-manager",
   "pfsense-pkg-frr",
@@ -1112,7 +1113,7 @@ for (const c of PATTERNS)
   });
 
 // Other pfSense products and the Fireware hold
-// The other pfSense products (pfsense, pfsense-pkg-frr) keep no pattern: N3 pins every product outside PATTERNS.
+// The umbrella pfsense product keeps no pattern (HELD_NO_PATTERN); N3 pins every product outside PATTERNS.
 
 // N6: with the CE pattern set, a third-party record that names pfSense CE but lists one package version
 // (CVE-2025-34175: Suricata 7.0.8_2; CVE-2025-34172: HAProxy 0.63_10; defaultStatus "unaffected", not filed
@@ -1198,10 +1199,9 @@ for (const c of PATTERNS) if (c.hint) HINTS[c.slug] = c.hint;
 //   advisory says "and earlier"), so earlier releases, including other trains, give not_listed (r6 M1).
 // - cisco-finesse: CVE-2024-20404 and CVE-2024-20405 list only 12.6(2) builds while the advisory covers 11.6(1) and
 //   earlier trains, so those give not_listed (r6 M2).
-// - unifi-network-application: CVE-2024-42028 writes "version 8.4.62, lessThanOrEqual 8.4.62" under defaultStatus
-//   unaffected, meaning "8.4.62 and earlier". Before NORMALIZER_VERSION 8 it parsed as a single point, so 8.3.x or 7.x
-//   gave not_affected; since U2.10e earlier versions are unverified (pinned below), so the hold reason is gone and the
-//   hold waits only for a re-check of the product's records.
+// - unifi-network-application: previously held for CVE-2024-42028 ("8.4.62 and earlier" as single-point <= 8.4.62),
+//   which NORMALIZER_VERSION 8 (U2.10e) turned to unverified for earlier versions; hold released 2026-12-28 after
+//   auditing all 16 hosted records (capped to 6.x–10.x).
 // - ltu-ptp: one record (CVE-2026-116837, 0 to < 1.5.7); whether LTU PTP radios also run a 2.x firmware line (as
 //   LTU PTMP does) is unchecked, and such a version would be cleared.
 // - unifi-protect-application: CVE-2026-21633 and CVE-2026-21634 write "6.1.79 < 6.2.72" while the description says
@@ -1289,6 +1289,8 @@ const HELD_NO_PATTERN = [
   "license-center",
   "notification-center",
   "hyper-data-protector",
+  // Umbrella bucket whose third-party exact-only records mix CE/Plus and package strings ("pfSense 2.8.1, Suricata package 7.0.8_3"); pfsense-ce and pfsense-plus are the patterned OS products.
+  "pfsense",
 ];
 const EMPTY_HINTS = [
   "fortiproxy",
@@ -1321,10 +1323,10 @@ for (const c of PATTERNS.filter((c) => c.hint))
   });
 
 // P6 also holds the empty-on-purpose hints (6: Meraki MR left the list when it was held in U2.4e; the UniFi gateway products, Meraki MX and SonicOS got a hint); null or absent, as the lint rejects an empty string.
-test("P6: the 44 U2.4e products, QuMagie, QTS, FortiPortal, SMA 100, FortiWeb, FortiADC, SonicWall Email Security, Meraki MX, SonicOS, the 17 Ubiquiti ones, the 12 earlier ones, the 11 audited Ubiquiti ones, the 13 audited Fortinet ones, the 18 audited QNAP ones, and the 7 audited Ubiquiti/WatchGuard/pfSense ones carry a pattern; the 29 held products carry none; 5 hints stay empty", () => {
+test("P6: the 44 U2.4e products, QuMagie, QTS, FortiPortal, SMA 100, FortiWeb, FortiADC, SonicWall Email Security, Meraki MX, SonicOS, the 17 Ubiquiti ones, the 12 earlier ones, the 11 audited Ubiquiti ones, the 13 audited Fortinet ones, the 18 audited QNAP ones, and the 7 audited Ubiquiti/WatchGuard/pfSense ones carry a pattern; the 30 held products carry none; 5 hints stay empty", () => {
   assert.equal(PATTERNS.length, 131);
   assert.equal(new Set(PATTERNS.map((c) => c.slug)).size, 131);
-  assert.equal(HELD_NO_PATTERN.length, 29);
+  assert.equal(HELD_NO_PATTERN.length, 30);
   for (const c of PATTERNS) assert.equal(typeof get(c.slug).version_pattern, "string", `${c.slug} has no pattern`);
   assert.equal(new Set(EMPTY_HINTS).size, 5);
   for (const slug of EMPTY_HINTS) assert.ok(get(slug).version_hint == null, `${slug} hint should be empty`);
@@ -1503,8 +1505,7 @@ for (const [id, entries, slug, version] of [
     assert.equal(evaluate(entries.map((a) => normalizeEntry(a)), { version, versionPattern: UNIFI }).status, "not_affected");
   });
 // CVE-2024-42028: "8.4.62 and earlier", written as 8.4.62 to <= 8.4.62 (one point). Since NORMALIZER_VERSION 8 (U2.10e) the
-// single-point shape keeps 8.4.62 affected and makes an earlier version unverified, not cleared: the hold reason is gone, and
-// unifi-network-application may take the pattern after a re-check (the catalog still holds it here).
+// single-point shape keeps 8.4.62 affected and makes an earlier version unverified, not cleared (hold released 2026-12-28).
 test("H-why: CVE-2024-42028 unifi-network-application 8.3.32 is unverified under the UniFi pattern (hold reason gone)", () => {
   assert.equal(evaluate(NETWORK_42028.map((a) => normalizeEntry(a)), { version: "8.3.32", versionPattern: UNIFI }).status, "unverified");
 });

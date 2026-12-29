@@ -188,7 +188,7 @@ CVE-2026-56128	pfsense	pfsense-ce	2.8.1	affected	affected	< 2.9.0
 CVE-2026-56128	pfsense	pfsense-ce	2.9.0	not_affected	affected	vendor default is affected and no fixed version matched
 CVE-2026-56128	pfsense	pfsense-plus	26.03	affected	affected	< 26.07
 CVE-2026-56128	pfsense	pfsense-plus	26.07	not_affected	not_affected	outside every affected range; vendor default is unaffected
-CVE-2026-56842	ubiquiti	unifi-network-application	10.3.58	affected	unverified	version pattern not set
+CVE-2026-56842	ubiquiti	unifi-network-application	10.3.58	affected	affected	< 10.4.57
 CVE-2026-66145	sonicwall	global-management-system-gms	9.5.2	not_affected	not_listed	outside every stated version; vendor declared no default
 CVE-2026-67189	pfsense	pfsense-ce	2.8.1	affected	affected	<= 2.8.1
 CVE-2026-67189	pfsense	pfsense-plus	26.03.1	affected	affected	< 26.07
