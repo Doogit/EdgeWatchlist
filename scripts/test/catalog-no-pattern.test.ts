@@ -69,7 +69,6 @@ test("NP3: a file that is not JSON or has no products array is skipped (the lint
 // Products held on purpose, each with its reason in catalog-version-patterns.test.ts (HELD_NO_PATTERN, N2b),
 // plus the two other pfSense products, which keep no pattern (same file, "Other pfSense products").
 const NAMED = [
-  "unifi-network-application",
   "ltu-ptp",
   "unifi-protect-application",
   "unifi-access-application",
@@ -101,7 +100,6 @@ const NAMED = [
   "hyper-data-protector",
   "fireware-os",
   "pfsense",
-  "pfsense-pkg-frr",
   // added with no pattern for KEV record CVE-2018-0147 (D-13, 2026-12-14)
   "cisco-secure-access-control-system",
 ];
@@ -111,17 +109,18 @@ const NAMED = [
 // 11 audited Ubiquiti products got patterns (2026-12-28): 91 -> 80.
 // 13 audited Fortinet products got patterns (2026-12-28; fortios-6k7k held): 80 -> 67.
 // 18 audited QNAP products got patterns (2026-12-28; license-center, notification-center and hyper-data-protector held): 67 -> 49.
-test("NP4: on the real catalog the list has 49 of 173 products, each truly unpatterned, held ones included", () => {
+// 7 audited Ubiquiti, WatchGuard and pfSense products got patterns (2026-12-28; unifi-network-application hold released): 49 -> 42.
+test("NP4: on the real catalog the list has 42 of 173 products, each truly unpatterned, held ones included", () => {
   const files = realFiles();
   const all = files.flatMap((f) => (JSON.parse(f.text) as { products: { slug: string; version_pattern?: string | null }[] }).products);
   assert.equal(all.length, 173);
   const list = unpatternedProducts(files);
-  assert.equal(list.length, 49);
-  assert.equal(new Set(list.map((p) => p.slug)).size, 49);
+  assert.equal(list.length, 42);
+  assert.equal(new Set(list.map((p) => p.slug)).size, 42);
   const bySlug = new Map(all.map((p) => [p.slug, p]));
   for (const p of list) assert.ok(bySlug.get(p.slug)?.version_pattern == null, `${p.slug} has a pattern but is listed`);
   // independent count: every product with a pattern string is left out
-  assert.equal(all.filter((p) => typeof p.version_pattern === "string").length, 173 - 49);
+  assert.equal(all.filter((p) => typeof p.version_pattern === "string").length, 173 - 42);
   const slugs = new Set(list.map((p) => p.slug));
   for (const s of NAMED) assert.ok(slugs.has(s), `${s} missing from the no-pattern list`);
 });
@@ -135,7 +134,7 @@ test("NP5: the CLI prints the no-pattern list with its count after OK, and still
   const header = `${n} active products have no version_pattern (every version is unverified):`;
   assert.ok(r.stdout.includes(header), header);
   assert.match(r.stdout, /^ {2}watchguard\/fireware-os {2}Fireware OS$/m);
-  assert.match(r.stdout, /^ {2}pfsense\/pfsense-pkg-frr /m);
+  assert.match(r.stdout, /^ {2}pfsense\/pfsense /m);
   assert.ok(r.stdout.indexOf("check-catalog: OK") < r.stdout.indexOf(header), "list follows OK");
 });
 

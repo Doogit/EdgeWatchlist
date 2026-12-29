@@ -278,6 +278,11 @@ const PATTERNED_LATER = new Set([
   "qvr-firmware",
   "qvr-pro",
   "qvp",
+  "unifi-gateways",
+  "unifi-access-points",
+  "aircontrol",
+  "watchguard-ap",
+  "watchguard-system-manager",
 ]);
 for (const n of NEW)
   test(`NP1: ${n.slug} is in ${n.vendor}.json with its name, kind and aliases${PATTERNED_LATER.has(n.slug) ? "" : ", and no pattern or hint"}`, () => {
