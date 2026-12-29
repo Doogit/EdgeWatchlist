@@ -1,4 +1,5 @@
 Output: <state>/output (4 files).
+Coverage window: CVEs since 2024-01-01; includes older CISA KEV entries.
 Rows read: 7; with a verdict: 4; unverified rows: 3; warnings: 0; out of scope: 0.
 Devices assumed internet-facing: 1. Merged client spellings: 0.
 Devices: 4. Affected: 2, unverified: 3, not affected: 1, not listed: 1.
