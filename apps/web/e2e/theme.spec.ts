@@ -30,11 +30,11 @@ test("1. every url() in the built CSS is a file on the site: no data: URI, no ot
 test("2. the label and readout fonts load from the site", async ({ page, guard, baseURL }) => {
   const fonts: string[] = [];
   page.on("request", (r) => r.resourceType() === "font" && fonts.push(r.url()));
-  await page.goto("/#/check"); // has labels (Barlow) and inputs (IBM Plex Mono)
+  await page.goto("/#/check"); // has labels (IBM Plex Sans) and inputs (IBM Plex Mono)
   await page.waitForLoadState("networkidle");
   await page.evaluate(() => document.fonts.ready);
   const loaded = await page.evaluate(() => [...document.fonts].filter((f) => f.status === "loaded").map((f) => f.family.replace(/["']/g, "")));
-  expect(loaded).toContain("Barlow");
+  expect(loaded).toContain("IBM Plex Sans");
   expect(loaded).toContain("IBM Plex Mono");
   expect(fonts.length).toBeGreaterThan(0);
   for (const u of fonts) expect(new URL(u).origin).toBe(new URL(baseURL as string).origin);
@@ -155,8 +155,11 @@ test.describe("7. reduced motion", () => {
   test.use({ reducedMotion: "reduce" });
   test("nothing animates", async ({ page }) => {
     await page.goto("/");
-    const anim = await page.evaluate(() => getComputedStyle(document.querySelector("header nav a") as Element, "::before").animationName);
-    expect(anim).toBe("none");
+    const result = await page.evaluate(() => ({
+      running: document.getAnimations().length,
+      animated: [...document.querySelectorAll("*")].filter((el) => getComputedStyle(el).animationName !== "none").length,
+    }));
+    expect(result).toEqual({ running: 0, animated: 0 });
   });
 });
 
@@ -169,7 +172,7 @@ test("8. forced colours keep the frames as plain borders", async ({ page }) => {
 });
 
 test("9. the font licences ship with the site", async ({ request }) => {
-  for (const f of ["barlow-OFL.txt", "ibm-plex-mono-OFL.txt"]) {
+  for (const f of ["ibm-plex-sans-OFL.txt", "ibm-plex-mono-OFL.txt"]) {
     const res = await request.get(`/licenses/${f}`);
     expect(res.status(), f).toBe(200);
     expect(await res.text()).toContain("SIL Open Font License, Version 1.1");

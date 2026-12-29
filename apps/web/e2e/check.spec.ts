@@ -283,3 +283,24 @@ test("11. the first device never shows results, or counts of 0, before it is che
   expect(seen.map((s) => s.status)).toContain("Checking your devices…");
   expect(seen.at(-1)?.status).toBe("");
 });
+
+test("16. per-device verdict filter tabs filter rows and track aria-pressed", async ({ page }) => {
+  await openList(page, two);
+  const first = page.locator("main section").first();
+  const allTab = first.getByRole("button", { name: /^All \(\d+\)$/ });
+  await expect(allTab).toHaveAttribute("aria-pressed", "true");
+  const total = await first.locator("tbody tr").count();
+  expect(total).toBeGreaterThan(0);
+
+  const affectedTab = first.getByRole("button", { name: /^Affected \(\d+\)$/ });
+  await expect(affectedTab).toBeVisible();
+  const expected = Number(/\d+/.exec((await affectedTab.textContent()) ?? "")?.[0] ?? 0);
+  expect(expected).toBeGreaterThan(0);
+  await affectedTab.click();
+  await expect(affectedTab).toHaveAttribute("aria-pressed", "true");
+  await expect(allTab).toHaveAttribute("aria-pressed", "false");
+  await expect(first.locator("tbody tr")).toHaveCount(expected);
+  for (const text of await first.locator("tbody td:nth-child(2)").allTextContents()) expect(text).toBe("Affected");
+  await allTab.click();
+  await expect(first.locator("tbody tr")).toHaveCount(total);
+});

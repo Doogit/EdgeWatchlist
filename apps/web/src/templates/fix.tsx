@@ -10,14 +10,14 @@ export function Fix({ blocks }: { blocks: VendorBlock[] }) {
       {blocks.flatMap((b) =>
         // A vendor block with no product entries (only unmatched product strings) gets its own line.
         b.products.length === 0 ? (
-          <div key={`${b.vendor}\0`}>
+          <div key={`${b.vendor}\0`} className="cve-product-card">
             <h3>{b.vendorName}</h3>
             <p>{UNVERIFIED}, so no fixed version is shown.</p>
           </div>
         ) : (
           b.products.map((p) => (
-          <div key={`${b.vendor}\0${p.slug}`}>
-            <h3>{p.name}</h3>
+            <div key={`${b.vendor}\0${p.slug}`} className="cve-product-card">
+              <h3>{p.name}</h3>
             {p.unverified !== null ? (
               <p>{UNVERIFIED}, so no fixed version is shown.</p>
             ) : (
