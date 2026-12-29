@@ -1277,6 +1277,30 @@ for (const c of PATTERNS) if (c.hint) HINTS[c.slug] = c.hint;
 // - hyper-data-protector: its two hosted records cover disjoint trains under defaultStatus unaffected (CVE-2025-59389
 //   lists only 2.2.x < 2.2.4.1; CVE-2025-59388 lists only 2.3.x < 2.3.1.455), so either train clears on the other record
 //   by silence alone.
+// Held after the 2026-12-28 Cisco audit (9 remaining Cisco products; cisco-nexus-dashboard-insights and
+// cisco-industrial-ethernet-switches took patterns):
+// - cisco-secure-web-appliance: records list only some builds of a release under defaultStatus unknown (CVE-2024-20256
+//   lists 11.8.0-414 and 11.8.1-023 while skipping 11.8.0-429 and 11.8.0-453; same-day CVE-2025-20207 skips 14.5.0-537
+//   and 14.5.0-673 listed by CVE-2025-20184), so unlisted affected builds give not_listed.
+// - cisco-catalyst-sd-wan-controller: CVE-2026-20182 skips interior builds (20.12.5.4, 20.12.7.1, 20.9.9.1) and
+//   same-day CVE-2026-20312 omits 25 versions (20.15.x, 20.16.1, 20.18.x, 26.1.x) listed by CVE-2026-20304; records
+//   also mix 3-part, 4-part, letter (19.0.1a) and zero-padded (19.2.097) spellings.
+// - cisco-sd-wan-vedge: records skip builds listed by siblings across Router and Cloud entries (CVE-2020-26071 skips
+//   19.2.31/32/4/929 listed by CVE-2021-1461; CVE-2024-20496 skips 20.6.6-20.6.8 listed by CVE-2022-20775).
+// - cisco-business-wireless-access-point-software: same-day records skip builds listed by siblings (CVE-2024-20271
+//   skips 10.6.2.0 listed by CVE-2024-20265; CVE-2024-20336 skips 1.0.0.9-1.0.0.17 listed by CVE-2024-20335) and span
+//   disjoint Small Business 100/300/500 Series / WAP371 (1.x) and separate 10.x AP lines.
+// - cisco-fxos: CVE-2026-20099 skips whole trains (2.2.x before 2.3.x, plus 2.8.x including 2.8.1.105 and 2.9.x
+//   between 2.6.x and 2.10.x, all listed by CVE-2024-20294), so unlisted trains give not_listed.
+// - cisco-aironet-access-point-software: CVE-2024-20265 and CVE-2024-20271 mix 8.x.y.z with Mobility Express
+//   (8.5.182.11 ME), omit interior AireOS builds (8.10.120.0, 8.10.180.0, 8.5.108.0) listed by WLC CVE-2025-20191, and
+//   stop at 8.10.185.0 while WLC lists 8.10.190.0.
+// - cisco-small-business-smart-and-managed-switches: two switch families share one slug (CBS250/CBS350 in
+//   CVE-2024-20263 with zero-padded builds 2.2.7.07 and 2.2.8.04; SG350/SG350X in CVE-2026-20185 listing only 2.5.9.54
+//   and 2.5.9.55), so cross-family and earlier SG350 queries give not_listed.
+// - cisco-wireless-lan-controller: CVE-2025-20191 omits 8.3.200.200 (listed by sibling AireOS CVE-2024-20265; gives
+//   not_listed above 8.3.150.0), omits 8.10.111.0 and 8.10.161.0, and lists sparse 8.5.182.* ES rebuilds.
+// - cisco-secure-access-control-system: KEV-only record CVE-2018-0147 has unparsed version "Cisco Secure Access Control System".
 // Fireware OS is held too (see N2b).
 // NAMED in catalog-no-pattern.test.ts (U2.5, NP4) mirrors this list: releasing a hold edits both.
 const HELD_NO_PATTERN = [
@@ -1311,6 +1335,15 @@ const HELD_NO_PATTERN = [
   "hyper-data-protector",
   // Umbrella bucket whose third-party exact-only records mix CE/Plus and package strings ("pfSense 2.8.1, Suricata package 7.0.8_3"); pfsense-ce and pfsense-plus are the patterned OS products.
   "pfsense",
+  "cisco-secure-web-appliance",
+  "cisco-catalyst-sd-wan-controller",
+  "cisco-sd-wan-vedge",
+  "cisco-business-wireless-access-point-software",
+  "cisco-fxos",
+  "cisco-aironet-access-point-software",
+  "cisco-small-business-smart-and-managed-switches",
+  "cisco-wireless-lan-controller",
+  "cisco-secure-access-control-system",
 ];
 const EMPTY_HINTS = [
   "fortiproxy",
@@ -1343,10 +1376,10 @@ for (const c of PATTERNS.filter((c) => c.hint))
   });
 
 // P6 also holds the empty-on-purpose hints (6: Meraki MR left the list when it was held in U2.4e; the UniFi gateway products, Meraki MX and SonicOS got a hint); null or absent, as the lint rejects an empty string.
-test("P6: the 44 U2.4e products, QuMagie, QTS, FortiPortal, SMA 100, FortiWeb, FortiADC, SonicWall Email Security, Meraki MX, SonicOS, the 17 Ubiquiti ones, the 12 earlier ones, the 11 audited Ubiquiti ones, the 13 audited Fortinet ones, the 18 audited QNAP ones, the 7 audited Ubiquiti/WatchGuard/pfSense ones, and the 2 audited Cisco ones carry a pattern; the 30 held products carry none; 5 hints stay empty", () => {
+test("P6: the 44 U2.4e products, QuMagie, QTS, FortiPortal, SMA 100, FortiWeb, FortiADC, SonicWall Email Security, Meraki MX, SonicOS, the 17 Ubiquiti ones, the 12 earlier ones, the 11 audited Ubiquiti ones, the 13 audited Fortinet ones, the 18 audited QNAP ones, the 7 audited Ubiquiti/WatchGuard/pfSense ones, and the 2 audited Cisco ones carry a pattern; the 39 held products carry none; 5 hints stay empty", () => {
   assert.equal(PATTERNS.length, 133);
   assert.equal(new Set(PATTERNS.map((c) => c.slug)).size, 133);
-  assert.equal(HELD_NO_PATTERN.length, 30);
+  assert.equal(HELD_NO_PATTERN.length, 39);
   for (const c of PATTERNS) assert.equal(typeof get(c.slug).version_pattern, "string", `${c.slug} has no pattern`);
   assert.equal(new Set(EMPTY_HINTS).size, 5);
   for (const slug of EMPTY_HINTS) assert.ok(get(slug).version_hint == null, `${slug} hint should be empty`);
@@ -2474,6 +2507,24 @@ for (const [id, entries, slug, version, accepted, want] of [
     assert.equal(new RegExp(vp as string).test(version), accepted, `pattern ${accepted ? "accepts" : "rejects"} ${version}`);
     const normalized = entries.map((a) => normalizeEntry(a, { filedByVendor: true }));
     assert.equal(evaluate(normalized, { version, versionPattern: vp as string }).status, want);
+  });
+
+// Batch 5 Cisco holds (2026-12-28): live-sourced counterexamples proving unlisted builds would give not_listed
+// under Cisco's defaultStatus unknown if patterned.
+for (const [id, slug, product, listed, skipped] of [
+  ["CVE-2024-20256", "cisco-secure-web-appliance", "Cisco Secure Web Appliance", ["11.8.0-414", "11.8.1-023"], "11.8.0-429"],
+  ["CVE-2026-20182", "cisco-catalyst-sd-wan-controller", "Cisco Catalyst SD-WAN Controller", ["20.12.5.3", "20.12.6"], "20.12.5.4"],
+  ["CVE-2020-26071", "cisco-sd-wan-vedge", "Cisco SD-WAN vEdge Router", ["19.2.2", "19.2.3"], "19.2.31"],
+  ["CVE-2024-20271", "cisco-business-wireless-access-point-software", "Cisco Business Wireless Access Point Software", ["10.6.1.0", "10.7.1.0"], "10.6.2.0"],
+  ["CVE-2026-20099", "cisco-fxos", "Cisco Firepower Extensible Operating System (FXOS)", ["2.6.1.272", "2.10.1.159"], "2.8.1.105"],
+  ["CVE-2024-20265", "cisco-aironet-access-point-software", "Cisco Aironet Access Point Software", ["8.10.183.0", "8.10.185.0"], "8.10.190.0"],
+  ["CVE-2024-20263", "cisco-small-business-smart-and-managed-switches", "Cisco Small Business Smart and Managed Switches", ["2.5.9.16", "3.0.0.61"], "2.5.9.54"],
+  ["CVE-2025-20191", "cisco-wireless-lan-controller", "Cisco Wireless LAN Controller (WLC)", ["8.3.150.0", "8.4.100.0"], "8.3.200.200"],
+] as const)
+  test(`N5-why: ${id} ${slug} ${skipped} gives not_listed under an any-version pattern, so ${slug} stays held`, () => {
+    assert.equal(get(slug).version_pattern ?? null, null);
+    const entries = ciscoExact(product, ...listed).map((a) => normalizeEntry(a, { filedByVendor: true }));
+    assert.equal(evaluate(entries, { version: skipped, versionPattern: ANY }).status, "not_listed");
   });
 
 test("N4b: the catalog lint accepts version_pattern as a product key", () => {

@@ -102,6 +102,15 @@ const NAMED = [
   "pfsense",
   // added with no pattern for KEV record CVE-2018-0147 (D-13, 2026-12-14)
   "cisco-secure-access-control-system",
+  // held after the 2026-12-28 Cisco audit (8 more Cisco exact-list holds; all 9 remaining Cisco holds pinned)
+  "cisco-secure-web-appliance",
+  "cisco-catalyst-sd-wan-controller",
+  "cisco-sd-wan-vedge",
+  "cisco-business-wireless-access-point-software",
+  "cisco-fxos",
+  "cisco-aironet-access-point-software",
+  "cisco-small-business-smart-and-managed-switches",
+  "cisco-wireless-lan-controller",
 ];
 
 // 15 products added with no pattern by the ACKS alias follow-up (panel 2026-12-20): 158 -> 173, 78 -> 93.
