@@ -278,6 +278,11 @@ const PATTERNED_LATER = new Set([
   "qvr-firmware",
   "qvr-pro",
   "qvp",
+  "unifi-gateways",
+  "unifi-access-points",
+  "aircontrol",
+  "watchguard-ap",
+  "watchguard-system-manager",
 ]);
 for (const n of NEW)
   test(`NP1: ${n.slug} is in ${n.vendor}.json with its name, kind and aliases${PATTERNED_LATER.has(n.slug) ? "" : ", and no pattern or hint"}`, () => {
@@ -313,12 +318,12 @@ for (const [vendor, product, slug] of HOSTED_TWINS)
   });
 
 // UniFi UAP-AC Firmware (CVE-2019-25651, < 3.8.17) was held unmapped here until the ACKS alias panel
-// (2026-12-20, 2-1) bound it to unifi-access-points: the same record already binds "UniFi UAP Firmware"
-// there, both entries list only affected ranges, and the product has no pattern (every version unverified).
-test("NP4: UniFi UAP Firmware and UniFi UAP-AC Firmware both map to unifi-access-points, which has no pattern", () => {
+// (2026-12-20, 2-1) bound it to unifi-access-points alongside "UniFi UAP Firmware". Both entries list only
+// affected ranges (worst-case merge keeps < 4.0.6 affected), and unifi-access-points later took its pattern.
+test("NP4: UniFi UAP Firmware and UniFi UAP-AC Firmware both map to unifi-access-points, which carries its pattern", () => {
   assert.deepEqual(owners(UB, "UniFi UAP Firmware"), ["unifi-access-points"]);
   assert.deepEqual(owners(UB, "UniFi UAP-AC Firmware"), ["unifi-access-points"]);
-  assert.ok(files.ubiquiti.products.find((p) => p.slug === "unifi-access-points")?.version_pattern == null);
+  assert.equal(typeof files.ubiquiti.products.find((p) => p.slug === "unifi-access-points")?.version_pattern, "string");
 });
 
 // ACKS alias follow-up (panel 2026-12-20): two strings leave the catalog as out_of_scope, each with its exact

@@ -86,9 +86,9 @@
         "rate": 1
       },
       "catalog_coverage": {
-        "with_pattern": 2,
+        "with_pattern": 3,
         "products": 4,
-        "rate": 0.5
+        "rate": 0.75
       }
     },
     {
@@ -155,21 +155,21 @@
         0,
         0.1684
       ],
-      "unverified": 10,
-      "agreed": 19,
-      "agreement": 0.6552,
+      "unverified": 9,
+      "agreed": 20,
+      "agreement": 0.6897,
       "unvalidated": false,
       "skips": 0,
-      "affected_unverified": 6,
+      "affected_unverified": 5,
       "verdict_coverage": {
-        "definite": 19,
+        "definite": 20,
         "labels": 29,
-        "rate": 0.6552
+        "rate": 0.6897
       },
       "catalog_coverage": {
-        "with_pattern": 31,
+        "with_pattern": 35,
         "products": 38,
-        "rate": 0.8158
+        "rate": 0.9211
       }
     },
     {
@@ -194,9 +194,9 @@
         "rate": 0.0625
       },
       "catalog_coverage": {
-        "with_pattern": 2,
+        "with_pattern": 4,
         "products": 5,
-        "rate": 0.4
+        "rate": 0.8
       }
     }
   ]

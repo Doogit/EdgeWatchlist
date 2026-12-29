@@ -339,6 +339,14 @@ const THIN = new Set([
   "qvr-firmware",
   "qvr-pro",
   "qvp",
+  // 7 audited Ubiquiti, WatchGuard and pfSense products (2026-12-28): fewer than 3 distinct version strings in pilot-cves.json.
+  "unifi-gateways",
+  "unifi-access-points",
+  "aircontrol",
+  "unifi-network-application",
+  "watchguard-ap",
+  "watchguard-system-manager",
+  "pfsense-pkg-frr",
 ]);
 const X = (slug: string, pattern: string, hint: string, accept: string[], reject: string[], mentions: string[] = []): PatternCase => ({
   slug,
@@ -717,6 +725,63 @@ PATTERNS.push(
     ["6.6.57", "6.6.56"],
     ["6.6", "v6.6.57", "6.6.57.1", "7.0.0", "9.0.114"],
   ),
+  // 4 more audited Ubiquiti products (2026-12-28), including released hold unifi-network-application.
+  X(
+    "unifi-gateways",
+    String.raw`^[1-5]\.\d{1,2}\.\d{1,3}$`,
+    "The UniFi Gateway firmware version (for example 5.1.26), not the UniFi Network application version",
+    ["5.1.26", "5.1.25", "4.1.13", "3.2.17"],
+    ["5.1", "v5.1.26", "5.1.26.1", "6.0.0", "9.0.114", "10.5.67"],
+  ),
+  X(
+    "unifi-access-points",
+    String.raw`^[1-7]\.\d{1,2}\.\d{1,3}$`,
+    "The UniFi Access Point firmware version (for example 6.6.74), not the UniFi Network application version",
+    ["6.6.74", "6.6.55", "4.0.6", "3.8.17", "7.0.66"],
+    ["6.6", "v6.6.74", "6.6.74.1", "8.4.62", "10.5.67"],
+  ),
+  X(
+    "aircontrol",
+    String.raw`^1\.\d{1,2}\.\d{1,3}$`,
+    "The airControl 1.x version (for example 1.4.2)",
+    ["1.4.2", "1.4.1"],
+    ["1.4", "v1.4.2", "1.4.2.1", "2.1.1"],
+    ["1.x"],
+  ),
+  X(
+    "unifi-network-application",
+    String.raw`^(?:[6-9]|10)\.\d{1,2}\.\d{1,3}$`,
+    "The UniFi Network application version 6.x to 10.x (for example 10.5.67), not the UniFi OS firmware version",
+    ["10.5.67", "10.4.57", "10.3.58", "9.2.87", "8.4.62", "6.5.55"],
+    ["5.6.42", "5.1.19", "4.1.13", "11.0.0", "10.5", "v10.5.67", "10.5.67.1"],
+    ["6.x", "10.x"],
+  ),
+  // 2 audited WatchGuard products (2026-12-28).
+  X(
+    "watchguard-ap",
+    String.raw`^[1-3]\.\d{1,2}(\.\d{1,3})?$`,
+    "WatchGuard AP firmware 1.x to 3.x (for example 3.4.8 or 1.0)",
+    ["3.4.8", "3.4.7", "1.0", "2.5.1"],
+    ["0.9.9", "4.0.0", "8.8.4", "12.11.9", "2026.2.1", "v3.4.8", "3.4.8.1"],
+    ["1.x", "3.x"],
+  ),
+  X(
+    "watchguard-system-manager",
+    String.raw`^(?:12|202[56])\.\d{1,2}(\.\d{1,2})?$`,
+    "WSM 12.x, 2025.x, or 2026.x release number (for example 2026.5 or 12.11.3); leave off an update such as Update 1",
+    ["2026.5", "2026.4", "2025.1", "12.11.3", "12.0"],
+    ["11.12.4", "2027.1", "12.11.3 Update 1", "v2026.5", "2026.5.1.1"],
+    ["12.x", "2025.x", "2026.x"],
+  ),
+  // 1 audited pfSense package product (2026-12-28).
+  X(
+    "pfsense-pkg-frr",
+    String.raw`^2\.\d{1,2}\.\d{1,2}(_\d{1,2})?$`,
+    "The pfSense FRR package version 2.x (for example 2.0.2_1 or 2.1.2_1)",
+    ["2.0.2_1", "2.1.2_1", "2.0.2"],
+    ["1.1.0_1", "3.0.0_1", "2.0", "v2.0.2_1", "2.0.2_1_2"],
+    ["2.x"],
+  ),
 );
 
 // 13 audited Fortinet products (2026-12-28): every hosted CVE record and description verified against the published
@@ -1048,7 +1113,7 @@ for (const c of PATTERNS)
   });
 
 // Other pfSense products and the Fireware hold
-// The other pfSense products (pfsense, pfsense-pkg-frr) keep no pattern: N3 pins every product outside PATTERNS.
+// The umbrella pfsense product keeps no pattern (HELD_NO_PATTERN); N3 pins every product outside PATTERNS.
 
 // N6: with the CE pattern set, a third-party record that names pfSense CE but lists one package version
 // (CVE-2025-34175: Suricata 7.0.8_2; CVE-2025-34172: HAProxy 0.63_10; defaultStatus "unaffected", not filed
@@ -1134,10 +1199,9 @@ for (const c of PATTERNS) if (c.hint) HINTS[c.slug] = c.hint;
 //   advisory says "and earlier"), so earlier releases, including other trains, give not_listed (r6 M1).
 // - cisco-finesse: CVE-2024-20404 and CVE-2024-20405 list only 12.6(2) builds while the advisory covers 11.6(1) and
 //   earlier trains, so those give not_listed (r6 M2).
-// - unifi-network-application: CVE-2024-42028 writes "version 8.4.62, lessThanOrEqual 8.4.62" under defaultStatus
-//   unaffected, meaning "8.4.62 and earlier". Before NORMALIZER_VERSION 8 it parsed as a single point, so 8.3.x or 7.x
-//   gave not_affected; since U2.10e earlier versions are unverified (pinned below), so the hold reason is gone and the
-//   hold waits only for a re-check of the product's records.
+// - unifi-network-application: previously held for CVE-2024-42028 ("8.4.62 and earlier" as single-point <= 8.4.62),
+//   which NORMALIZER_VERSION 8 (U2.10e) turned to unverified for earlier versions; hold released 2026-12-28 after
+//   auditing all 16 hosted records (capped to 6.x–10.x).
 // - ltu-ptp: one record (CVE-2026-116837, 0 to < 1.5.7); whether LTU PTP radios also run a 2.x firmware line (as
 //   LTU PTMP does) is unchecked, and such a version would be cleared.
 // - unifi-protect-application: CVE-2026-21633 and CVE-2026-21634 write "6.1.79 < 6.2.72" while the description says
@@ -1196,7 +1260,6 @@ for (const c of PATTERNS) if (c.hint) HINTS[c.slug] = c.hint;
 // Fireware OS is held too (see N2b).
 // NAMED in catalog-no-pattern.test.ts (U2.5, NP4) mirrors this list: releasing a hold edits both.
 const HELD_NO_PATTERN = [
-  "unifi-network-application",
   "ltu-ptp",
   "unifi-protect-application",
   "unifi-access-application",
@@ -1226,6 +1289,8 @@ const HELD_NO_PATTERN = [
   "license-center",
   "notification-center",
   "hyper-data-protector",
+  // Umbrella bucket whose third-party exact-only records mix CE/Plus and package strings ("pfSense 2.8.1, Suricata package 7.0.8_3"); pfsense-ce and pfsense-plus are the patterned OS products.
+  "pfsense",
 ];
 const EMPTY_HINTS = [
   "fortiproxy",
@@ -1233,7 +1298,6 @@ const EMPTY_HINTS = [
   "fortianalyzer",
   "cisco-secure-firewall-threat-defense-ftd-software",
   "cisco-secure-firewall-management-center-fmc",
-  "unifi-network-application",
 ];
 
 for (const [slug, hint] of Object.entries(HINTS))
@@ -1259,12 +1323,12 @@ for (const c of PATTERNS.filter((c) => c.hint))
   });
 
 // P6 also holds the empty-on-purpose hints (6: Meraki MR left the list when it was held in U2.4e; the UniFi gateway products, Meraki MX and SonicOS got a hint); null or absent, as the lint rejects an empty string.
-test("P6: the 44 U2.4e products, QuMagie, QTS, FortiPortal, SMA 100, FortiWeb, FortiADC, SonicWall Email Security, Meraki MX, SonicOS, the 17 Ubiquiti ones, the 12 earlier ones, the 11 audited Ubiquiti ones, the 13 audited Fortinet ones, and the 18 audited QNAP ones carry a pattern; the 30 held products carry none; 6 hints stay empty", () => {
-  assert.equal(PATTERNS.length, 124);
-  assert.equal(new Set(PATTERNS.map((c) => c.slug)).size, 124);
+test("P6: the 44 U2.4e products, QuMagie, QTS, FortiPortal, SMA 100, FortiWeb, FortiADC, SonicWall Email Security, Meraki MX, SonicOS, the 17 Ubiquiti ones, the 12 earlier ones, the 11 audited Ubiquiti ones, the 13 audited Fortinet ones, the 18 audited QNAP ones, and the 7 audited Ubiquiti/WatchGuard/pfSense ones carry a pattern; the 30 held products carry none; 5 hints stay empty", () => {
+  assert.equal(PATTERNS.length, 131);
+  assert.equal(new Set(PATTERNS.map((c) => c.slug)).size, 131);
   assert.equal(HELD_NO_PATTERN.length, 30);
   for (const c of PATTERNS) assert.equal(typeof get(c.slug).version_pattern, "string", `${c.slug} has no pattern`);
-  assert.equal(new Set(EMPTY_HINTS).size, 6);
+  assert.equal(new Set(EMPTY_HINTS).size, 5);
   for (const slug of EMPTY_HINTS) assert.ok(get(slug).version_hint == null, `${slug} hint should be empty`);
 });
 
@@ -1441,8 +1505,7 @@ for (const [id, entries, slug, version] of [
     assert.equal(evaluate(entries.map((a) => normalizeEntry(a)), { version, versionPattern: UNIFI }).status, "not_affected");
   });
 // CVE-2024-42028: "8.4.62 and earlier", written as 8.4.62 to <= 8.4.62 (one point). Since NORMALIZER_VERSION 8 (U2.10e) the
-// single-point shape keeps 8.4.62 affected and makes an earlier version unverified, not cleared: the hold reason is gone, and
-// unifi-network-application may take the pattern after a re-check (the catalog still holds it here).
+// single-point shape keeps 8.4.62 affected and makes an earlier version unverified, not cleared (hold released 2026-12-28).
 test("H-why: CVE-2024-42028 unifi-network-application 8.3.32 is unverified under the UniFi pattern (hold reason gone)", () => {
   assert.equal(evaluate(NETWORK_42028.map((a) => normalizeEntry(a)), { version: "8.3.32", versionPattern: UNIFI }).status, "unverified");
 });
@@ -2247,6 +2310,93 @@ test("N6 evaluate: CVE-2024-40766 sonicos has no override row; each bound is aff
 test("N6 evaluate: a sonicos version without its build is unverified", () => {
   for (const version of ["7.1.1", "6.5.4.15"]) assert.equal(sonicosVerdict("CVE-2024-53704", SOS_53704, version, false), "unverified", version);
 });
+
+// Batch 4 audited Ubiquiti, WatchGuard and pfSense pins (2026-12-28): real-record evaluation checks.
+const UGATEWAYS_77544 = [ubnt("UniFi Gateways", { version: "0", lessThan: "5.1.26" })];
+const UAP_25651 = [
+  ubnt("UniFi UAP Firmware", { version: "0", lessThan: "4.0.6" }),
+  ubnt("UniFi UAP-AC Firmware", { version: "0", lessThan: "3.8.17" }),
+];
+const UAP_37380 = [ubnt("UniFi U6+ Access Point", { version: "6.6.74", lessThan: "6.6.74" })];
+const AIRCONTROL_37052: CnaAffected[] = [
+  { vendor: "Ubiquiti, Inc.", product: "AirControl", defaultStatus: "unknown", versions: [{ status: "affected", version: "<= 1.4.2" }] },
+];
+const UNA_25652: CnaAffected[] = [
+  {
+    vendor: "Ubiquiti",
+    product: "UniFi Network Controller",
+    defaultStatus: "unaffected",
+    versions: [
+      { status: "affected", version: "0", lessThan: "5.6.42", versionType: "semver" },
+      { status: "affected", version: "5.6.43", lessThan: "5.10.22", versionType: "semver" },
+      { status: "affected", version: "5.11", lessThan: "5.11.18", versionType: "semver" },
+    ],
+  },
+];
+const UNA_56842 = [ubnt("UniFi Network Application", { version: "0", lessThan: "10.4.57" })];
+const WG_AP_86102: CnaAffected[] = [
+  {
+    vendor: "WatchGuard",
+    product: "WatchGuard AP",
+    defaultStatus: "unaffected",
+    versions: [{ status: "affected", version: "1.0", lessThan: "3.4.8", versionType: "custom" }],
+  },
+];
+const WG_WSM_129093: CnaAffected[] = [
+  {
+    vendor: "WatchGuard",
+    product: "WatchGuard System Manager",
+    defaultStatus: "unaffected",
+    versions: [{ status: "affected", version: "12.0", lessThan: "2026.5", versionType: "custom" }],
+  },
+];
+const PFSENSE_FRR_110908: CnaAffected[] = [
+  {
+    vendor: "Netgate",
+    product: "pfSense-pkg-frr",
+    defaultStatus: "unknown",
+    versions: [
+      { status: "affected", version: "2.0.2_1" },
+      { status: "affected", version: "2.1.2_1" },
+    ],
+  },
+];
+for (const [id, entries, slug, version, accepted, want, filedByVendor] of [
+  ["CVE-2026-77544", UGATEWAYS_77544, "unifi-gateways", "5.1.25", true, "affected", true],
+  ["CVE-2026-77544", UGATEWAYS_77544, "unifi-gateways", "5.1.26", true, "not_affected", true],
+  ["CVE-2026-77544", UGATEWAYS_77544, "unifi-gateways", "10.5.67", false, "unverified", true],
+  ["CVE-2019-25651", UAP_25651, "unifi-access-points", "3.9.0", true, "affected", false],
+  ["CVE-2019-25651", UAP_25651, "unifi-access-points", "4.0.6", true, "not_affected", false],
+  ["CVE-2024-37380", UAP_37380, "unifi-access-points", "6.6.65", true, "affected", false],
+  ["CVE-2024-37380", UAP_37380, "unifi-access-points", "6.6.74", true, "unverified", false],
+  ["CVE-2020-37052", AIRCONTROL_37052, "aircontrol", "1.4.2", true, "unverified", false],
+  ["CVE-2019-25652", UNA_25652, "unifi-network-application", "5.6.42", false, "unverified", false],
+  ["CVE-2019-25652", UNA_25652, "unifi-network-application", "6.5.55", true, "not_affected", false],
+  ["CVE-2024-42028", NETWORK_42028, "unifi-network-application", "8.4.62", true, "affected", false],
+  ["CVE-2024-42028", NETWORK_42028, "unifi-network-application", "8.3.32", true, "unverified", false],
+  ["CVE-2026-56842", UNA_56842, "unifi-network-application", "10.3.58", true, "affected", false],
+  ["CVE-2026-56842", UNA_56842, "unifi-network-application", "10.4.57", true, "not_affected", false],
+  ["CVE-2026-86102", WG_AP_86102, "watchguard-ap", "1.0", true, "affected", true],
+  ["CVE-2026-86102", WG_AP_86102, "watchguard-ap", "3.4.7", true, "affected", true],
+  ["CVE-2026-86102", WG_AP_86102, "watchguard-ap", "3.4.8", true, "not_affected", true],
+  ["CVE-2026-86102", WG_AP_86102, "watchguard-ap", "0.9.9", false, "unverified", true],
+  ["CVE-2026-86102", WG_AP_86102, "watchguard-ap", "8.8.4", false, "unverified", true],
+  ["CVE-2026-129093", WG_WSM_129093, "watchguard-system-manager", "12.0", true, "affected", true],
+  ["CVE-2026-129093", WG_WSM_129093, "watchguard-system-manager", "12.11.3", true, "affected", true],
+  ["CVE-2026-129093", WG_WSM_129093, "watchguard-system-manager", "2026.4", true, "affected", true],
+  ["CVE-2026-129093", WG_WSM_129093, "watchguard-system-manager", "2026.5", true, "not_affected", true],
+  ["CVE-2026-129093", WG_WSM_129093, "watchguard-system-manager", "11.12.4", false, "unverified", true],
+  ["CVE-2026-110908", PFSENSE_FRR_110908, "pfsense-pkg-frr", "2.0.2_1", true, "affected", false],
+  ["CVE-2026-110908", PFSENSE_FRR_110908, "pfsense-pkg-frr", "2.1.2_1", true, "affected", false],
+  ["CVE-2026-110908", PFSENSE_FRR_110908, "pfsense-pkg-frr", "2.0.2_2", true, "unverified", false],
+] as const)
+  test(`N5 evaluate: ${id} ${slug} ${version} is ${want}${accepted ? "" : " (pattern rejects it)"}`, () => {
+    const vp = get(slug).version_pattern;
+    assert.equal(typeof vp, "string", "version_pattern not set");
+    assert.equal(new RegExp(vp as string).test(version), accepted, `pattern ${accepted ? "accepts" : "rejects"} ${version}`);
+    const normalized = entries.map((a) => normalizeEntry(a, { filedByVendor }));
+    assert.equal(evaluate(normalized, { version, versionPattern: vp as string }).status, want);
+  });
 
 test("N4b: the catalog lint accepts version_pattern as a product key", () => {
   const files = VENDORS.map((v) => {
