@@ -60,7 +60,7 @@ export function CvePage() {
       </>
     );
   }
-  return <><CoverageWindow /><CveBody raw={raw} id={parsed.id} /></>;
+  return <CveBody raw={raw} id={parsed.id} />;
 }
 
 type PageModel =
