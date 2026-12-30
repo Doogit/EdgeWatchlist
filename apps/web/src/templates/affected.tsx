@@ -15,7 +15,6 @@ export const UNVERIFIED = "We could not decide which versions this affects";
 export const Q3_NOTE =
   "End-of-life state is shown only for the trains named in these rules. A range can also cover trains between its bounds; those may be affected too.";
 export const UNLISTED_NOTE = "This vendor's data has a product we have not matched, so this CVE may also affect it.";
-export const unmatchedLine = (productRaw: string) => `The record names a product we have not matched to our catalog: ${escapeVisible(productRaw, ROUTE_MAX)}.`;
 
 /** One catalog product the record names, with its published entries. */
 export type ProductBlock = {
@@ -41,7 +40,13 @@ export type VendorBlock = { vendor: string; vendorName: string; products: Produc
  * given at most the first two rows of the version's train and the first two "*" rows, in catalog order: the
  * work grows with the rows plus the named versions, not their product.
  */
-export function eolOf(catalog: unknown, vendor: string, productSlug: string, entries: NormalizedEntry[], today: string): { lines: string[]; sources: (string | null)[] } {
+export function eolOf(
+  catalog: unknown,
+  vendor: string,
+  productSlug: string,
+  entries: NormalizedEntry[],
+  today: string,
+): { lines: string[]; sources: (string | null)[] } {
   const v = isObj(catalog) && Array.isArray(catalog.vendors) ? catalog.vendors.find((x) => isObj(x) && x.slug === vendor) : undefined;
   const product = isObj(v) && Array.isArray(v.products) ? v.products.find((p) => isObj(p) && p.slug === productSlug) : undefined;
   if (!isObj(product)) return { lines: [], sources: [] };
@@ -67,12 +72,41 @@ export function eolOf(catalog: unknown, vendor: string, productSlug: string, ent
   return { lines, sources: [...byVersionTrain.values()].map((eol) => eol.source_url) };
 }
 
-export function Unverified({ id, cve }: { id: string; cve: Obj | null }) {
-  return (
-    <p data-warning="generic">
-      {UNVERIFIED}. Check the advisory: <AdvisoryLink id={id} cve={cve} />
-    </p>
-  );
+function Guidance({ id, cve, block }: { id: string; cve: Obj; block: VendorBlock }) {
+  const groups = new Map<string, string[]>();
+  for (const p of block.products) {
+    if (p.unverified === null) continue;
+    const names = groups.get(p.unverified) ?? [];
+    names.push(p.name);
+    groups.set(p.unverified, names);
+  }
+  const unmatched = block.unmatched.length > 0;
+  if (unmatched || block.unlisted || !block.products.length) {
+    return (
+      <div data-warning={unmatched ? "unmatched" : block.unlisted ? "unlisted" : "empty"}>
+        {block.products.length > 0 && <h3>{block.products.map((p) => p.name).join(", ")}</h3>}
+        <p>
+          {unmatched && (
+            <>The record names a product we have not matched to our catalog: {block.unmatched.map((u) => `"${escapeVisible(u, ROUTE_MAX)}"`).join(", ")}. </>
+          )}
+          {block.unlisted && <>{UNLISTED_NOTE} </>}
+          {unmatched || block.unlisted
+            ? "We cannot verify affected versions separately for each product."
+            : "Our data has no version rules for this CVE, so we could not decide which versions it affects."}{" "}
+          No verified fix is available here. Check the advisory: <AdvisoryLink id={id} cve={cve} />
+        </p>
+      </div>
+    );
+  }
+  return [...groups].map(([reason, names]) => (
+    <div key={reason} data-warning="unreadable">
+      <h3>{names.join(", ")}</h3>
+      <p>
+        {UNVERIFIED}. Reason: {escapeVisible(reason, 200).replace(/\.$/, "")}. No verified fix is available here. Check the advisory:{" "}
+        <AdvisoryLink id={id} cve={cve} />
+      </p>
+    </div>
+  ));
 }
 
 function Eol({ lines }: { lines: string[] }) {
@@ -89,30 +123,24 @@ function Eol({ lines }: { lines: string[] }) {
   );
 }
 
-function Product({ id, cve, product }: { id: string; cve: Obj; product: ProductBlock }) {
+function Product({ product }: { product: ProductBlock }) {
   return (
     <div className="cve-product-card">
       <h3>{product.name}</h3>
-      {product.unverified !== null ? (
-        <Unverified id={id} cve={cve} />
-      ) : (
-        <>
-          <ul>
-            {product.entries.flatMap((e, n) =>
-              e.rules.map((r, k) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: rules are listed in published order and never reorder
-                <li key={`${n}.${k}`}>
-                  {ruleSentence(r)}
-                  {e.platforms && e.platforms.length > 0 ? ` (platforms: ${e.platforms.map((p) => escapeVisible(p, ROUTE_MAX)).join(", ")})` : ""}
-                </li>
-              )),
-            )}
-          </ul>
-          {product.entries.some((e) => e.defaultStatus === "affected") && <p>Versions that no rule names are affected, by the record's default.</p>}
-          {product.entries.some((e) => e.defaultStatus === "unknown") && <p>The record does not say whether versions that no rule names are affected.</p>}
-          <Eol lines={product.eol} />
-        </>
-      )}
+      <ul>
+        {product.entries.flatMap((e, n) =>
+          e.rules.map((r, k) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: rules are listed in published order and never reorder
+            <li key={`${n}.${k}`}>
+              {ruleSentence(r)}
+              {e.platforms && e.platforms.length > 0 ? ` (platforms: ${e.platforms.map((p) => escapeVisible(p, ROUTE_MAX)).join(", ")})` : ""}
+            </li>
+          )),
+        )}
+      </ul>
+      {product.entries.some((e) => e.defaultStatus === "affected") && <p>Versions that no rule names are affected, by the record's default.</p>}
+      {product.entries.some((e) => e.defaultStatus === "unknown") && <p>The record does not say whether versions that no rule names are affected.</p>}
+      <Eol lines={product.eol} />
     </div>
   );
 }
@@ -124,17 +152,12 @@ export function Affected({ id, cve, blocks }: { id: string; cve: Obj; blocks: Ve
       {blocks.map((b) => (
         <div key={b.vendor}>
           <p>{b.vendorName}</p>
-          {b.products.map((p) => (
-            <Product key={p.slug} id={id} cve={cve} product={p} />
-          ))}
-          {b.unmatched.map((u) => (
-            <div key={u}>
-              <p data-warning="unmatched">{unmatchedLine(u)}</p>
-              <Unverified id={id} cve={cve} />
-            </div>
-          ))}
-          {b.products.length === 0 && b.unmatched.length === 0 && <Unverified id={id} cve={cve} />}
-          {b.unlisted && <p data-warning="unlisted">{UNLISTED_NOTE}</p>}
+          <Guidance id={id} cve={cve} block={b} />
+          {b.products
+            .filter((p) => p.unverified === null)
+            .map((p) => (
+              <Product key={p.slug} product={p} />
+            ))}
         </div>
       ))}
       {blocks.some((b) => b.products.some((p) => p.unverified === null)) && <p>{Q3_NOTE}</p>}
