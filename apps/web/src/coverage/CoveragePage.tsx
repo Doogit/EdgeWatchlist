@@ -66,6 +66,15 @@ export function CoveragePage({ data }: { data: CoverageData }) {
         </p>
 
         <h2>Vendors</h2>
+        <p>
+          A high Unverified count means the checker could not decide for many versions the vendor says are affected.
+          Even with zero misses, check the vendor advisory for any version marked unverified.
+        </p>
+        <p>
+          Version patterns help the checker recognize firmware numbers. Examples include Cisco ASA, Fortinet FortiOS,
+          Netgate pfSense CE and Plus, QNAP QTS, SonicWall SonicOS, Ubiquiti EdgeSwitch and WatchGuard Dimension.
+          A pattern alone cannot settle every advisory.
+        </p>
         {/* On a narrow screen each row is a card (.card-table), as in the site's other tables. */}
         {/* biome-ignore-start lint/a11y/noRedundantRoles: the cards change the CSS display, which drops native table roles in some browsers */}
         <table className="card-table coverage-table" role="table">
@@ -110,8 +119,7 @@ export function CoveragePage({ data }: { data: CoverageData }) {
           <>
             <h2>Products left out on purpose</h2>
             <p>
-              These product names are left out: they are not checked, so seeing no result for one does not mean it is
-              safe.
+            Products left out here are not checked. An empty result does not mean the product is unaffected.
             </p>
             {data.vendors
               .filter((v) => v.outOfScope.length > 0)
@@ -146,6 +154,10 @@ export function CoveragePage({ data }: { data: CoverageData }) {
 
         <section id="method" className="method" aria-labelledby="method-title">
           <h2 id="method-title">Method: the pilot figure on the home page</h2>
+          <p>
+            The pilot compared the exact firmware versions on a sample device list with the affected versions in CVE
+            records. Its counts describe those devices at the time of the study.
+          </p>
           <p>{PILOT_TEXT}</p>
           <p>
             Records: 402 CVE records pulled from the NVD API on 2026-11-24 and kept in{" "}
@@ -154,21 +166,24 @@ export function CoveragePage({ data }: { data: CoverageData }) {
             the 330 October-November records. Only each record's CNA <code>affected</code> data was matched; NVD CPE
             was not used.
           </p>
-          <p>
-            Matcher: commit{" "}
-            <a href="https://github.com/Doogit/EdgeWatchlist/tree/f441e4ef5d1fdcb6d1de2271c03bff3a3d69dc57/packages/matcher" rel="noreferrer">
-              <code>f441e4ef5d1fdcb6d1de2271c03bff3a3d69dc57</code>
-            </a>
-            . Commands, run from <code>packages/matcher</code> at that commit:
-          </p>
-          <ul>
-            <li>
-              <code>npx tsx scripts/proof.ts stats fixtures/pilot-cves.json oct nov jul</code> (all 402 records parse)
-            </li>
-            <li>
-              <code>npx tsx scripts/proof.ts watch fixtures/pilot-cves.json scripts/sample-watchlist.json oct nov</code> (the device counts)
-            </li>
-          </ul>
+          <details>
+            <summary>Reproduce the pilot results</summary>
+            <p>
+              Matcher: commit{" "}
+              <a href="https://github.com/Doogit/EdgeWatchlist/tree/f441e4ef5d1fdcb6d1de2271c03bff3a3d69dc57/packages/matcher" rel="noreferrer">
+                <code>f441e4ef5d1fdcb6d1de2271c03bff3a3d69dc57</code>
+              </a>
+              . Commands, run from <code>packages/matcher</code> at that commit:
+            </p>
+            <ul>
+              <li>
+                <code>npx tsx scripts/proof.ts stats fixtures/pilot-cves.json oct nov jul</code> (all 402 records parse)
+              </li>
+              <li>
+                <code>npx tsx scripts/proof.ts watch fixtures/pilot-cves.json scripts/sample-watchlist.json oct nov</code> (the device counts)
+              </li>
+            </ul>
+          </details>
           <p>
             Today's checker uses the current matcher and catalog, which can differ, so it can show other results for these
             records, including unverified. The pilot's "0 apply" is the pilot's result; today's checker may not say the same.

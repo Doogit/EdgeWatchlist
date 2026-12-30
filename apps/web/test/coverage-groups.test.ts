@@ -13,8 +13,16 @@ function render(left: Record<string, number>): string {
   for (const v of catalog.vendors) v.out_of_scope = rows(left[v.name] ?? 0, v.name);
   return renderCoverageHtml(parseCoverage(readFixture("index.json"), catalog, false, readFixture("accuracy.json")), []);
 }
-const groups = (html: string) => [...html.matchAll(/<details([^>]*)><summary>([\s\S]*?)<\/summary>([\s\S]*?)<\/details>/g)];
+const groups = (html: string) => [...html.matchAll(/<details([^>]*class="left-out"[^>]*)><summary>([\s\S]*?)<\/summary>([\s\S]*?)<\/details>/g)];
 const HEADING = "Products left out on purpose</h2>";
+
+test("Method keeps the pilot commands in a closed disclosure", () => {
+  const method = /<section id="method"[^>]*>([\s\S]*?)<\/section>/.exec(render({}))?.[1] ?? "";
+  const details = /<details><summary>Reproduce the pilot results<\/summary>([\s\S]*?)<\/details>/.exec(method)?.[1] ?? "";
+  assert.match(details, /npx tsx scripts\/proof\.ts stats/);
+  assert.match(details, /npx tsx scripts\/proof\.ts watch/);
+  assert.match(details, /[a-f0-9]{40}/);
+});
 
 test("one closed group per vendor with left-out products, each summary counting its own", () => {
   const found = groups(render({ Cisco: 60, Fortinet: 1 }));

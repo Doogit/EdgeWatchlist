@@ -162,15 +162,6 @@ export function CheckPage() {
             sent anywhere; save it to a file to keep it.
           </p>
         </div>
-        <div className="file-toolbar">
-          <button type="button" className="button-secondary" onClick={save} disabled={rows.length === 0}>
-            Save list to a file
-          </button>
-          <label className="file-picker-label">
-            <span>Open a saved list:</span>
-            <input type="file" accept=".json,application/json" onChange={open} />
-          </label>
-        </div>
       </div>
 
       <DataStatus load={load} onCancel={thenHeading(cancel)} onRetry={thenHeading(retry)} />
@@ -184,6 +175,22 @@ export function CheckPage() {
 
       <h2 ref={devicesHeading}>Devices</h2>
       <AddDevice catalog={result?.ok ? result.catalog : null} onAdd={(r) => setRows([...rows, r])} />
+      <div className="file-toolbar">
+        <label className="file-picker-label">
+          <span>Open a saved list:</span>
+          <input type="file" accept=".json,application/json" onChange={open} />
+        </label>
+        <button type="button" className="button-subtle" onClick={save} disabled={rows.length === 0}>
+          Save list to a file
+        </button>
+      </div>
+      {rows.length === 0 && (
+        <p className="muted">
+          JSON example: <code>{'[{"vendor": "fortinet", "product": "fortios", "version": "7.2.1"}]'}</code>.
+          Each device can also have a <code>name</code>.
+          For large CSV exports, use the offline CLI.
+        </p>
+      )}
       {fileNotes.length > 0 && (
         <div className="notice" role="status">
           {fileNotes.map((n) => (
