@@ -757,6 +757,14 @@ export const ACKS: (Ack | ClearingAck)[] = [
     until: "2027-01-05",
     reason: "first version patterns for SonicOS (#381, 36 CVEs) and Meraki MX (#375, 17 CVEs)",
   },
+  {
+    rule: "clearing-moves",
+    baseline: "6cd99c34fbad208dfdf17f8a6dd0c106ca4f405c87d80d601837adb24beb471e",
+    moves_hash: "bca2d3dd5d30641ad1cba3ed20ca540bb59d35d9394674960e3590a121e83541",
+    since: "2026-12-30",
+    until: "2027-01-06",
+    reason: "version patterns (#389, #394, #399, #401, #403), airmax-m hint (#389), watchguard-ap 3.4 safe-version (#401) — 370 moves across 52 products",
+  },
 ];
 
 const DAY_MS = 24 * 60 * 60 * 1000;
