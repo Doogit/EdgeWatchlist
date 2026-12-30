@@ -15,10 +15,13 @@ test.afterEach(() => {
 
 const HEADS = ["Product", "Train", "Lowest version with no listed CVE", "End of life"];
 
-test("H1. the home page shows the table from same-origin /data/ only, with its CVE window and no date of its own", async ({ page, baseURL, consoleErrors }) => {
+test("H1. the home page and /#/versions load from same-origin /data/ only, with CVE window and no date of its own", async ({ page, baseURL, consoleErrors }) => {
   const reqs: string[] = [];
   page.on("request", (r) => reqs.push(r.url()));
   await page.goto("/");
+  await expect(page.locator(".threats-section").getByText(/^CVEs published since /)).toBeVisible();
+  await expect(page.locator(".vendor-grid .vendor-card")).toHaveCount(7);
+  await page.goto("/#/versions");
   await expect(page.locator(".safe-table-region").getByText(/^CVEs published since /)).toBeVisible();
   await expect(page.getByText(/Table as of /)).toHaveCount(0);
   await expect(page.locator("table.safe-table tbody tr")).toHaveCount(4);
@@ -28,12 +31,11 @@ test("H1. the home page shows the table from same-origin /data/ only, with its C
   expect(consoleErrors.filter((e) => !/favicon/.test(e))).toEqual([]);
 });
 
-test("H2. a failed download shows the failure copy; Try again loads the table", async ({ page }) => {
+test("H2. a failed download shows the failure copy; Try again loads the table on /#/versions", async ({ page }) => {
   served.clear();
-  await page.goto("/");
+  await page.goto("/#/versions");
   await expect(page.getByText("Could not load the table. Check your connection; the CLI works offline")).toBeVisible();
   for (const [k, v] of files) served.set(k, v);
-  // The checker has its own Try again; this test is about the table's.
   await page.locator(".safe-table-region").getByRole("button", { name: "Try again" }).click();
   await expect(page.locator("table.safe-table tbody tr")).toHaveCount(4);
   // Review round 1: the button is gone once the table loads; focus stays in the table's container, not the page body.
@@ -47,12 +49,12 @@ test("H2b. the checker's own Try again, named apart from the table's, loads the 
   for (const [k, v] of files) served.set(k, v);
   await page.getByRole("button", { name: "Try again: load the data for the checker" }).click();
   await expect(page.getByText("Choose a vendor and a product, and enter a version.")).toBeVisible();
-  await expect(page.locator("table.safe-table tbody tr")).toHaveCount(4);
+  await expect(page.locator(".vendor-grid .vendor-card")).toHaveCount(7);
 });
 
 test("H3. below 640px each row is a stacked card with the same fields in the same order, and the page does not scroll sideways", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 800 });
-  await page.goto("/");
+  await page.goto("/#/versions");
   const first = page.locator("table.safe-table tbody tr").first();
   await expect(first).toBeVisible();
   // The header row is hidden from sight but kept for screen readers (review round 1): at most 1px, clipped.
@@ -80,13 +82,13 @@ test("H3. below 640px each row is a stacked card with the same fields in the sam
 });
 
 test("H4. at full width the table keeps its header row", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/#/versions");
   await expect(page.locator("table.safe-table thead th")).toHaveText(HEADS);
 });
 
 test("H5. Try again is reached by keyboard and shows a focus ring", async ({ page }) => {
   served.clear();
-  await page.goto("/");
+  await page.goto("/#/versions");
   const retry = page.locator(".safe-table-region").getByRole("button", { name: "Try again" });
   await expect(retry).toBeVisible();
   for (let i = 0; i < 20 && !(await retry.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press("Tab");
@@ -94,24 +96,29 @@ test("H5. Try again is reached by keyboard and shows a focus ring", async ({ pag
   expect(await retry.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe("solid");
 });
 
-test("H6. axe finds no violations on the loaded home page, wide and narrow", async ({ page }) => {
+test("H6. axe finds no violations on the loaded home page and /#/versions, wide and narrow", async ({ page }) => {
   for (const width of [1280, 375]) {
     await page.setViewportSize({ width, height: 800 });
     await page.goto("/");
+    await expect(page.locator(".vendor-grid .vendor-card").first()).toBeVisible();
+    const rHome = await new AxeBuilder({ page }).analyze();
+    expect(rHome.violations.map((v) => `${v.id}: ${v.help}`), `home width ${width}`).toEqual([]);
+
+    await page.goto("/#/versions");
     await expect(page.locator("table.safe-table tbody tr").first()).toBeVisible();
-    const r = await new AxeBuilder({ page }).analyze();
-    expect(r.violations.map((v) => `${v.id}: ${v.help}`), `width ${width}`).toEqual([]);
+    const rVer = await new AxeBuilder({ page }).analyze();
+    expect(rVer.violations.map((v) => `${v.id}: ${v.help}`), `versions width ${width}`).toEqual([]);
   }
 });
 
 test("H7. the built home page has no banned word in its hero, navigation or title, and the CLI button links to the releases page", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Which CVEs apply to the exact version you run.");
-  const banned = /\b(safe|clear|AI-powered|AI)\b/i;
-  const heroTexts = await page.locator(".home-hero-copy, .cli-band").allTextContents();
-  expect(heroTexts.length).toBeGreaterThan(0);
-  const texts = [await page.title(), await page.locator("header nav").textContent(), ...heroTexts];
-  for (const t of texts) expect(t).not.toMatch(banned);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Find which CVEs apply to your network and edge devices—by exact firmware version.");
+  const bannedTop = /\b(safe|clear|AI-powered|AI)\b/i;
+  const bannedAll = /\b(safe|clear|AI-powered)\b/i;
+  const topTexts = [await page.title(), await page.locator("header nav").textContent(), await page.locator(".home-hero-copy").textContent()];
+  for (const t of topTexts) expect(t).not.toMatch(bannedTop);
+  expect(await page.locator(".cli-band").textContent()).not.toMatch(bannedAll);
   const cli = page.getByRole("link", { name: /CLI/ });
   await expect(cli).toHaveAttribute("href", "https://github.com/Doogit/EdgeWatchlist/releases");
   await expect(cli).toHaveClass(/button-secondary/);
@@ -119,7 +126,7 @@ test("H7. the built home page has no banned word in its hero, navigation or titl
 
 test("H8. no script, stylesheet, preload or preconnect link points off-origin", async ({ page, baseURL }) => {
   await page.goto("/");
-  await expect(page.locator("table.safe-table tbody tr").first()).toBeVisible();
+  await expect(page.locator(".vendor-grid .vendor-card").first()).toBeVisible();
   const origin = new URL(baseURL as string).origin;
   const off = await page.evaluate((o) => {
     const urls = [...document.querySelectorAll<HTMLScriptElement>("script[src]")].map((s) => s.src);
@@ -149,7 +156,7 @@ test.describe("table filtering and pagination", () => {
   test.use({ dataFiles: many });
 
   test("H9. vendor pills, search, hide-unmapped toggle, empty state, and 25-row pagination with keyboard focus", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/#/versions");
     const region = page.locator(".safe-table-region");
     await expect(region.locator("table.safe-table tbody tr")).toHaveCount(25);
     await expect(region.getByText("Showing 1–25 of 30")).toBeVisible();

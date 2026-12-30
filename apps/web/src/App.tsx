@@ -7,7 +7,7 @@ import { SiteFooter } from "./components/SiteFooter.tsx";
 import { DataContext, DataProvider } from "./data.tsx";
 import { RouteFocus } from "./page-focus.tsx";
 import { CvePage } from "./pages/Cve.tsx";
-import { Home } from "./pages/Home.tsx";
+import { Home, VersionsPage } from "./pages/Home.tsx";
 
 // Reads the shared data state passively so routes like 404 or invalid CVE IDs never trigger a sync.
 function DataFreshnessPill() {
@@ -58,6 +58,7 @@ export function App() {
             <Route path="/" element={<Home />} />
             <Route path="/check" element={<CheckPage />} />
             <Route path="/cve/:id" element={<CvePage />} />
+            <Route path="/versions" element={<VersionsPage />} />
             <Route path="*" element={<NotFound />} />
           </Routes>
         </main>

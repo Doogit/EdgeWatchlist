@@ -72,11 +72,11 @@ export const ALLOWED: Record<string, number> = {
   "open-call": 4,
   // React Router's prefetch (2) and modulepreload (1) links and its Link <a> (1), all same-origin route URLs; the
   // app's static literal links: header /coverage.html and GitHub releases (2), footer /coverage.html,
-  // /coverage.html#method, GitHub releases, and GitHub repo (4), and Home hero /#/check (1); and the app's SafeLink
+  // /coverage.html#method, GitHub releases, and GitHub repo (4), and Home #/check and #/versions (2); and the app's SafeLink
   // (src/templates/links.tsx): user-clicked links to NVD, CVE.org (built from a validated CVE ID) and fetched https
   // URLs that pass linkUrl, so other hosts, but never inventory (the checker links only to its own #/cve/<id>).
   // Quoted: React DOM's URL attribute name list (1) and React Router reading a <base> element's href (1).
-  "href-prop": 14,
+  "href-prop": 15,
   // React DOM's generic attribute setter (setAttributeNS for namespaced props, else setAttribute: 3), its
   // `oninput` feature test on a detached <div> (1), and its <option value> setter (1).
   "attr-ns": 5,
