@@ -212,7 +212,8 @@ test("C8. axe finds no violations on the CVE page, wide and narrow, and the page
 
 test.describe("unmatched product guidance", () => {
   const data = build();
-  const vendor = data.vendors.get("fortinet")!;
+  const vendor = data.vendors.get("fortinet");
+  if (!vendor) throw new Error("Missing Fortinet fixture");
   const id = "CVE-2018-13379";
   vendor.cves = [{ id, state: "published", entries: [], references: [] }];
   vendor.unmapped_products = [{ product_raw: "Fortinet FortiOS, FortiProxy", cves: [id] }];

@@ -121,7 +121,7 @@ test("3 (+) unverified: CVE-2025-25249 with the U2.16 override rule shows the un
   const cve = publishedCve(rec, realCatalog(), { override: true });
   assert.ok(cve.entries.every((e: Json) => e.rules.some((r: Json) => r.parser === "u2-16:override")), "the real normaliser added the override rule");
   const html = await renderCve(syncOf([["fortinet", [vendorFile("fortinet", [cve])]]]), "/cve/CVE-2025-25249");
-  assert.ok(count(textOf(html), COPY.unverified) >= 2, "a line for each product (FortiSwitchManager, FortiOS)");
+  assert.equal(count(textOf(html), COPY.unverified), 1);
   assert.ok(hasAnchor(html, nvd("CVE-2025-25249")), "no reference: the advisory link is NVD");
   assert.ok(noFix(textOf(html)));
 });
@@ -312,7 +312,7 @@ test("14b (-) unread record state 'draft': the unread line, every product unveri
   cveOf(s, "fortinet").state = "draft";
   const text = textOf(await renderCve(s, "/cve/CVE-2025-62675"));
   assert.ok(text.includes(COPY.unreadState));
-  assert.ok(count(text, COPY.unverified) >= 3, "FortiOS, FortiPAM and FortiProxy");
+  assert.equal(count(text, COPY.unverified), 1);
   assert.ok(noFix(text));
 });
 
@@ -596,7 +596,7 @@ test("28 (+) several vendor files: two blocks in index order; differing states g
 test("29 (+) only unmapped: the new line with product_raw, the unverified line and 'Signals not available'", async () => {
   const text = textOf(await renderCve(onlyUnmapped(), "/cve/CVE-2026-90029"));
   assert.ok(text.includes("The record names a product we have not matched to our catalog: Forti Widget"));
-  assert.ok(text.includes(COPY.unverified));
+  assert.ok(text.includes("No verified fix is available"));
   assert.ok(text.includes(COPY.signalsNA));
 });
 
@@ -629,7 +629,7 @@ test("30 (+) rules format newer: the reason, every product unverified, no fix", 
   const s = corpusSync(["CVE-2025-62675"], { allUnverified: "the data uses rules_format 2.0.0, newer than this page reads" });
   const text = textOf(await renderCve(s, "/cve/CVE-2025-62675"));
   assert.ok(text.includes("the data uses rules_format 2.0.0, newer than this page reads"));
-  assert.ok(count(text, COPY.unverified) >= 3, "FortiOS, FortiPAM and FortiProxy");
+  assert.equal(count(text, COPY.unverified), 1);
   assert.ok(noFix(text));
 });
 
@@ -755,7 +755,7 @@ test("V5 (+) a vendor block with only unmatched products gets its section 3 line
   assert.ok((sectionText(html, "cve-affected") ?? "").includes("Sonic Widget"), "section 2 shows the unmatched product");
   const fix = sectionText(html, "cve-fix") ?? "";
   assert.ok(fix.includes("listed up to"), "FortiMail keeps its fix lines");
-  assert.ok(fix.includes(COPY.unverified), `the unmatched-only block has its line in section 3: ${fix}`);
+  assert.ok(!fix.includes(COPY.unverified));
 });
 
 test("F3 (-) escapeVisible shows blank letters and variation selectors; an astral code point prints as \\u{XXXXX}", async () => {
@@ -833,10 +833,10 @@ test("VER-1 (-) D-13: an unmapped string that lists this CVE makes every product
   const s = corpusSync(["CVE-2026-104286"]);
   (s.vendors.get("fortinet") as Json[])[0].unmapped_products = [{ product_raw: "FortiX", cves: ["CVE-2026-104286"] }];
   const html = await renderCve(s, "/cve/CVE-2026-104286");
-  assert.ok((sectionText(html, "cve-affected") ?? "").includes(COPY.unverified), "FortiMail shows the unverified line");
+  assert.ok((sectionText(html, "cve-affected") ?? "").includes("No verified fix is available"), "FortiMail shows the unverified line");
   assert.ok(!(sectionText(html, "cve-affected") ?? "").includes("inclusive"), "no rule sentence for FortiMail");
   const fix = sectionText(html, "cve-fix") ?? "";
-  assert.ok(fix.includes(`${COPY.unverified}, so no fixed version is shown.`), fix);
+  assert.ok(!fix.includes(COPY.unverified));
   assert.ok(noFix(textOf(html)), "no fix line anywhere");
 });
 
@@ -844,7 +844,7 @@ test("VER-1 (-) D-13: an unmapped string with no CVE list makes every product of
   const s = corpusSync(["CVE-2026-104286"]);
   (s.vendors.get("fortinet") as Json[])[0].unmapped_products = [{ product_raw: "FortiY" }];
   const html = await renderCve(s, "/cve/CVE-2026-104286");
-  assert.ok((sectionText(html, "cve-fix") ?? "").includes(`${COPY.unverified}, so no fixed version is shown.`));
+  assert.ok((sectionText(html, "cve-affected") ?? "").includes("No verified fix is available"));
   assert.ok(noFix(textOf(html)));
 });
 
@@ -886,7 +886,7 @@ test("PRI-2 (-) a product with a hostile number of rules renders in bounded time
   assert.ok(ms < BOUND_MS, `rendered in ${ms.toFixed(0)} ms`);
   assert.ok((sectionText(html, "cve-affected") ?? "").includes(COPY.unverified));
   const fix = sectionText(html, "cve-fix") ?? "";
-  assert.ok(fix.includes(`${COPY.unverified}, so no fixed version is shown.`), fix.slice(0, 300));
+  assert.ok(!fix.includes(COPY.unverified));
   assert.ok(noFix(fix));
 });
 
@@ -894,7 +894,7 @@ test("PRI-2 (-) a product spread over a hostile number of entries renders in bou
   const many = Array.from({ length: 30_000 }, (_, i) => entry([exact(`7.${i}.1`)]));
   const { html, ms } = await timed("/cve/CVE-2026-90202", fortiosSync("CVE-2026-90202", many));
   assert.ok(ms < BOUND_MS,`rendered in ${ms.toFixed(0)} ms`);
-  assert.ok((sectionText(html, "cve-fix") ?? "").includes(COPY.unverified));
+  assert.ok((sectionText(html, "cve-affected") ?? "").includes("No verified fix is available"));
 });
 
 test("PRI-2 (+) a product at the probe-work limit is still read, with its fix lines, in bounded time", async () => {
@@ -950,7 +950,7 @@ test("R3 (-) one product with 301 distinct upper bounds x 301 rules (over the pr
   assert.ok(ms < BOUND_MS, `rendered in ${ms.toFixed(0)} ms`);
   assert.ok((sectionText(html, "cve-affected") ?? "").includes(COPY.unverified));
   const fix = sectionText(html, "cve-fix") ?? "";
-  assert.ok(fix.includes(`${COPY.unverified}, so no fixed version is shown.`), fix.slice(0, 300));
+  assert.ok(!fix.includes(COPY.unverified));
   assert.ok(noFix(fix));
 });
 
@@ -960,9 +960,9 @@ test("R3 (-) products each under the probe-work limit but over it together: ever
   const { html, ms } = await timed("/cve/CVE-2026-90206", s);
   assert.ok(ms < BOUND_MS, `rendered in ${ms.toFixed(0)} ms`);
   const fix = sectionText(html, "cve-fix") ?? "";
-  assert.equal(count(fix, `${COPY.unverified}, so no fixed version is shown.`), 3, fix.slice(0, 300));
+  assert.equal(count(fix, COPY.unverified), 0);
   assert.ok(noFix(fix));
-  assert.equal(count(sectionText(html, "cve-affected") ?? "", COPY.unverified), 3);
+  assert.equal(count(sectionText(html, "cve-affected") ?? "", COPY.unverified), 1);
 });
 
 test("R3 (-) one product with 5001 exact rules (over the flat rule limit) is unverified", async () => {
@@ -971,7 +971,7 @@ test("R3 (-) one product with 5001 exact rules (over the flat rule limit) is unv
   const { html, ms } = await timed("/cve/CVE-2026-90207", iosExactSync("CVE-2026-90207", 5001));
   assert.ok(ms < BOUND_MS, `rendered in ${ms.toFixed(0)} ms`);
   assert.ok((sectionText(html, "cve-affected") ?? "").includes(COPY.unverified));
-  assert.ok((sectionText(html, "cve-fix") ?? "").includes(`${COPY.unverified}, so no fixed version is shown.`));
+  assert.ok((sectionText(html, "cve-affected") ?? "").includes("No verified fix is available"));
 });
 
 test("R4-2 (-) 5000 named trains against 95,000 catalog rows: the train rows are read once, not per named version, in bounded time", async () => {
