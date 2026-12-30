@@ -17,11 +17,15 @@
 --    - Issue-dedup invariant: an unmapped entry never opens a blank '' issue if any open
 --      unmapped_product issue already exists for that key, and inserting a 'multi-product alias%'
 --      issue resolves any open blank '' issue for that key so unmapped_over_24h is never double-counted.
+--      It also reopens a resolved row of the same issue, so a rewrite never leaves the string without one.
 -- 5. Atomic seed (Q3): moves 0026's seed_catalog to ops.seed_catalog (internal) and wraps it with
 --    ops.seed_multi_product_aliases in one public.seed_catalog transaction. Validates shape, slugs
 --    in the same vendor file, cardinality >= 2, no duplicate keys, and no collision with plain or
 --    out_of_scope CNA aliases (Condition 8); marks affected stored CVEs stale and queues
---    renormalize_cve under advisory lock 24001.
+--    renormalize_cve under advisory lock 24001. As with kev_attributions, the table holds exactly the
+--    payload's rows: a payload without the key removes them, and their CVEs go back to unmapped.
+--
+-- Applying this migration changes catalog_kev().rev once, so a write in flight fails once with 40001 and retries.
 
 -- ============================================================ table
 create table public.multi_product_aliases (
@@ -190,16 +194,6 @@ begin
     return null;
   end if;
 
-  -- 0033 (issue-dedup invariant): a specific inert multi-product alias issue supersedes any open
-  -- blank '' unmapped_product row on the same key so unmapped_over_24h is never double-counted.
-  if new.kind = 'unmapped_product' and new.raw_value like 'multi-product alias%' then
-    update public.ingest_issues o
-       set resolved_at = pg_catalog.now()
-     where o.kind = 'unmapped_product' and o.cve_id = new.cve_id and o.raw_value = '' and o.resolved_at is null
-       and pg_catalog.lower(o.vendor_raw) = pg_catalog.lower(new.vendor_raw)
-       and ops.alias_key(o.product_raw) = ops.alias_key(new.product_raw);
-  end if;
-
   if new.raw_value not like 'attribution no longer matches CNA data%'
      and exists (
        select 1
@@ -211,6 +205,28 @@ begin
           and pg_catalog.lower(e.vendor_raw) = pg_catalog.lower(new.vendor_raw)
           and ops.alias_key(e.product_raw) = ops.alias_key(new.product_raw)) then
     new.resolved_at := pg_catalog.now();
+    return new;
+  end if;
+
+  -- 0033 (issue-dedup invariant): a specific inert multi-product alias issue supersedes any open
+  -- blank '' unmapped_product row on the same key so unmapped_over_24h is never double-counted.
+  -- A resolved row of the same issue is reopened here: the writers' upsert only moves last_seen_at, so
+  -- without this the string would have no open issue, and the publisher lists unmapped strings from open issues.
+  if new.kind = 'unmapped_product' and new.raw_value like 'multi-product alias%' then
+    update public.ingest_issues o
+       set resolved_at = pg_catalog.now()
+     where o.kind = 'unmapped_product' and o.cve_id = new.cve_id and o.raw_value = '' and o.resolved_at is null
+       and pg_catalog.lower(o.vendor_raw) = pg_catalog.lower(new.vendor_raw)
+       and ops.alias_key(o.product_raw) = ops.alias_key(new.product_raw);
+    update public.ingest_issues o
+       set resolved_at = null, alerted_at = null,
+           first_seen_at = pg_catalog.now(), last_seen_at = pg_catalog.now()
+     where o.kind = new.kind and o.cve_id = new.cve_id and o.raw_value = new.raw_value
+       and pg_catalog.lower(o.vendor_raw) = pg_catalog.lower(new.vendor_raw)
+       and pg_catalog.lower(o.product_raw) = pg_catalog.lower(new.product_raw);
+    if found then
+      return null;
+    end if;
   end if;
   return new;
 end;
