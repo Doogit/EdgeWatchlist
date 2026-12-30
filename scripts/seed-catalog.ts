@@ -49,6 +49,13 @@ export interface CatalogFile {
     evidence: string;
     reviewed: string;
   }[];
+  multi_product_aliases?: {
+    cna_vendor: string;
+    cna_product: string;
+    products: string[];
+    evidence: string;
+    reviewed: string;
+  }[];
 }
 
 export interface Catalog {
