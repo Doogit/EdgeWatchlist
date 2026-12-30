@@ -26,7 +26,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(38);
+select plan(41);
 
 -- ------------------------------------------------------------------ helpers
 
@@ -64,10 +64,10 @@ language sql as $$
    where kind = 'unmapped_product' and cve_id = cve and resolved_at is null
 $$;
 
--- Builds a minimal valid catalog payload for vendors mpav and mpaw (+ optional multi_product_aliases / aliases / out_of_scope on mpav).
+-- Builds a minimal valid catalog payload for vendors mpav and mpaw (+ optional multi_product_aliases / extra aliases on mpap1 / out_of_scope on mpav).
 create function pg_temp.cat(
   p_multi jsonb default '[]'::jsonb,
-  p_aliases jsonb default '[]'::jsonb,
+  p_extra_aliases jsonb default '[]'::jsonb,
   p_oos jsonb default '[]'::jsonb
 ) returns jsonb
 language sql as $$
@@ -75,11 +75,14 @@ language sql as $$
     jsonb_build_object(
       'vendor', jsonb_build_object(
         'slug', 'mpav', 'name', 'MPA Vendor', 'status', 'pilot', 'profile', 'generic',
-        'own_filer_org_ids', '[]'::jsonb),
+        'own_filers', '[]'::jsonb, 'own_filer_org_ids', '[]'::jsonb),
       'products', jsonb_build_array(
-        jsonb_build_object('slug', 'mpap1', 'name', 'MPA P1', 'kind', 'os', 'aliases', p_aliases),
-        jsonb_build_object('slug', 'mpap2', 'name', 'MPA P2', 'kind', 'os', 'aliases', '[]'::jsonb),
-        jsonb_build_object('slug', 'mpap3', 'name', 'MPA P3', 'kind', 'os', 'aliases', '[]'::jsonb)
+        jsonb_build_object('slug', 'mpap1', 'name', 'MPA P1', 'kind', 'os', 'reviewed', true, 'platforms', '[]'::jsonb,
+          'aliases', jsonb_build_array(jsonb_build_object('source', 'cna', 'vendor', 'MPA Vendor', 'product', 'MPA P1')) || p_extra_aliases),
+        jsonb_build_object('slug', 'mpap2', 'name', 'MPA P2', 'kind', 'os', 'reviewed', true, 'platforms', '[]'::jsonb,
+          'aliases', jsonb_build_array(jsonb_build_object('source', 'cna', 'vendor', 'MPA Vendor', 'product', 'MPA P2'))),
+        jsonb_build_object('slug', 'mpap3', 'name', 'MPA P3', 'kind', 'os', 'reviewed', true, 'platforms', '[]'::jsonb,
+          'aliases', jsonb_build_array(jsonb_build_object('source', 'cna', 'vendor', 'MPA Vendor', 'product', 'MPA P3')))
       ),
       'out_of_scope', p_oos,
       'multi_product_aliases', p_multi
@@ -87,9 +90,10 @@ language sql as $$
     jsonb_build_object(
       'vendor', jsonb_build_object(
         'slug', 'mpaw', 'name', 'MPA Other', 'status', 'pilot', 'profile', 'generic',
-        'own_filer_org_ids', '[]'::jsonb),
+        'own_filers', '[]'::jsonb, 'own_filer_org_ids', '[]'::jsonb),
       'products', jsonb_build_array(
-        jsonb_build_object('slug', 'mpaq1', 'name', 'MPA Q1', 'kind', 'os', 'aliases', '[]'::jsonb)
+        jsonb_build_object('slug', 'mpaq1', 'name', 'MPA Q1', 'kind', 'os', 'reviewed', true, 'platforms', '[]'::jsonb,
+          'aliases', jsonb_build_array(jsonb_build_object('source', 'cna', 'vendor', 'MPA Other', 'product', 'MPA Q1')))
       )
     )
   )
@@ -147,8 +151,8 @@ select isnt(pg_temp.state(format('select public.seed_catalog(%L::jsonb)',
     '[{"source":"cna","vendor":"MPA Vendor","product":"mpa p1, mpa p2"}]'::jsonb))),
   'ok', 'V4 seed refuses collision with a plain CNA alias (case/space insensitive)');
 
-select is((select count(*)::int from public.product_aliases where vendor_id = pg_temp.vid('mpav')), 0,
-  'V5 failed multi_product_aliases seed rolls back the plain alias write atomically');
+select is((select count(*)::int from public.product_aliases where vendor_id = pg_temp.vid('mpav')), 3,
+  'V5 failed multi_product_aliases seed rolls back the colliding plain alias write atomically');
 
 select isnt(pg_temp.state(format('select public.seed_catalog(%L::jsonb)',
   pg_temp.cat(
@@ -300,6 +304,16 @@ select is(pg_temp.state(format('select public.seed_catalog(%L::jsonb)', pg_temp.
   'ok', 'R10 seed_catalog removes multi_product_aliases when empty');
 select is(public.catalog_kev()->>'rev', (select rev from t_rev where k = 'before'),
   'R11 catalog_kev.rev returns to baseline once row is removed');
+
+-- Lock order check (same invariant as 0024/0026): lock 24001 after row writes, before marker update.
+create function pg_temp.before(fn text, a text, b text) returns boolean
+language sql as $$
+  select strpos(s, a) > 0 and strpos(s, b) > strpos(s, a)
+    from (select prosrc as s from pg_proc where oid = to_regprocedure(fn)) x
+$$;
+select ok(pg_temp.before('ops.seed_multi_product_aliases(jsonb, bigint)', 'insert into public.multi_product_aliases', 'pg_advisory_xact_lock(24001)')
+      and pg_temp.before('ops.seed_multi_product_aliases(jsonb, bigint)', 'pg_advisory_xact_lock(24001)', 'set normalizer_version = ''multi_product_alias'''),
+  'R12 seed_multi_product_aliases takes lock 24001 after row writes and before marking entries');
 
 select * from finish();
 
