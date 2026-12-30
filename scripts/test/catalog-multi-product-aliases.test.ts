@@ -57,6 +57,16 @@ test("multi_product_aliases: valid row passes", () => {
   assert.deepEqual(checkCatalog([vendorFile({ multi_product_aliases: [VALID_ROW] })], "2026-12-29"), []);
 });
 
+test("multi_product_aliases: declaring a vendor spelling alone does not teach ingest to recognize it", () => {
+  const file = vendorFile({ multi_product_aliases: [{ ...VALID_ROW, cna_vendor: "Acme Security" }] });
+  const data = JSON.parse(file.text);
+  data.vendor.vendor_strings.push("Acme Security");
+  const lint = () => checkCatalog([{ ...file, text: JSON.stringify(data) }], "2026-12-29");
+  assert.ok(lint().some((i) => i.message.includes("vendor slug or an existing CNA alias")));
+  data.out_of_scope[0].vendor = "Acme Security";
+  assert.deepEqual(lint(), []);
+});
+
 test("multi_product_aliases: refuses fewer than 2 products, duplicate slug, and foreign slug", () => {
   const one = checkCatalog([vendorFile({ multi_product_aliases: [{ ...VALID_ROW, products: ["acme-a"] }] })], "2026-12-29");
   assert.ok(one.some((i) => i.message.includes("at least 2")));
