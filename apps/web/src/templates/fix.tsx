@@ -12,14 +12,14 @@ export function Fix({ blocks }: { blocks: VendorBlock[] }) {
         b.products.length === 0 ? (
           <div key={`${b.vendor}\0`} className="cve-product-card">
             <h3>{b.vendorName}</h3>
-            <p>{UNVERIFIED}, so no fixed version is shown.</p>
+            <p data-warning="missingFix">{UNVERIFIED}, so no fixed version is shown.</p>
           </div>
         ) : (
           b.products.map((p) => (
             <div key={`${b.vendor}\0${p.slug}`} className="cve-product-card">
               <h3>{p.name}</h3>
             {p.unverified !== null ? (
-              <p>{UNVERIFIED}, so no fixed version is shown.</p>
+              <p data-warning="missingFix">{UNVERIFIED}, so no fixed version is shown.</p>
             ) : (
               <ul>
                 {p.fixes.map((l, n) => (
