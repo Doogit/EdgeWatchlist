@@ -1,0 +1,306 @@
+-- Multi-product aliases, database side (pgTAP, run by `supabase test db`). Migration 0033 is
+-- the thing under test (D-13, D-47, D-48; 2026-12-21 panel conditions 5, 6, 8, 9, 10; 2026-12-29
+-- panel issue-dedup invariant).
+--
+-- Pins:
+--   * public.multi_product_aliases: RLS on, nothing for anon or authenticated, cardinality >= 2,
+--     blank cna_vendor/cna_product/evidence refused, unique per (vendor_id, alias_key(cna_product)).
+--   * public.catalog_kev(): returns multi_product_aliases (vendor_id, cna_vendor, cna_product,
+--     product_ids only — no free text) and folds them into rev (Condition 6).
+--   * public.seed_catalog(): atomic write of multi_product_aliases alongside vendor/product/alias
+--     writes; refuses malformed rows, unknown keys, <2 or duplicate or foreign slugs, and any
+--     collision with a plain or out_of_scope CNA alias (Condition 8), rolling back the whole call;
+--     marks matching published in-scope CVEs stale and queues renormalize_cve on add/change/remove.
+--   * ops.entry_attributed() & resolve trigger: matches on vendor_id + alias_key(product_raw)
+--     (Condition 5); keeps listed product copies and resolves open unmapped_product issues on
+--     mapped CVEs (Condition 9); leaves gate-failing unmapped entries (product_id null) unmapped
+--     with a single open unmapped_product issue (no '' + 'multi-product alias%' duplicate).
+--   * ops.alias_reconcile(): leaves valid multi-product copies alone; when a row is narrowed,
+--     nulls the removed product's copy and opens an unmapped_product issue (Condition 10).
+--
+-- Own vendors mpav, mpaw; products mpap1, mpap2, mpap3, mpaq1; CVEs CVE-2026-98001..98008.
+-- One transaction, rolled back.
+
+begin;
+
+create extension if not exists pgtap with schema extensions;
+set local search_path = extensions, public;
+
+select plan(38);
+
+-- ------------------------------------------------------------------ helpers
+
+create function pg_temp.attempt(r text, q text) returns text
+language plpgsql as $$
+declare st text := 'ok';
+begin
+  execute format('set local role %I', r);
+  begin
+    execute q;
+  exception when others then
+    st := sqlstate;
+  end;
+  execute 'reset role';
+  return st;
+end;
+$$;
+
+create function pg_temp.state(q text) returns text
+language plpgsql as $$
+begin
+  execute q;
+  return 'ok';
+exception when others then
+  return sqlstate;
+end;
+$$;
+
+create function pg_temp.vid(slug text) returns bigint language sql as $$ select id from public.vendors where vendors.slug = vid.slug $$;
+create function pg_temp.pid(slug text) returns bigint language sql as $$ select id from public.products where products.slug = pid.slug $$;
+
+create function pg_temp.issues(cve text) returns int
+language sql as $$
+  select count(*)::int from public.ingest_issues
+   where kind = 'unmapped_product' and cve_id = cve and resolved_at is null
+$$;
+
+-- Builds a minimal valid catalog payload for vendors mpav and mpaw (+ optional multi_product_aliases / aliases / out_of_scope on mpav).
+create function pg_temp.cat(
+  p_multi jsonb default '[]'::jsonb,
+  p_aliases jsonb default '[]'::jsonb,
+  p_oos jsonb default '[]'::jsonb
+) returns jsonb
+language sql as $$
+  select jsonb_build_array(
+    jsonb_build_object(
+      'vendor', jsonb_build_object(
+        'slug', 'mpav', 'name', 'MPA Vendor', 'status', 'pilot', 'profile', 'generic',
+        'own_filer_org_ids', '[]'::jsonb),
+      'products', jsonb_build_array(
+        jsonb_build_object('slug', 'mpap1', 'name', 'MPA P1', 'kind', 'os', 'aliases', p_aliases),
+        jsonb_build_object('slug', 'mpap2', 'name', 'MPA P2', 'kind', 'os', 'aliases', '[]'::jsonb),
+        jsonb_build_object('slug', 'mpap3', 'name', 'MPA P3', 'kind', 'os', 'aliases', '[]'::jsonb)
+      ),
+      'out_of_scope', p_oos,
+      'multi_product_aliases', p_multi
+    ),
+    jsonb_build_object(
+      'vendor', jsonb_build_object(
+        'slug', 'mpaw', 'name', 'MPA Other', 'status', 'pilot', 'profile', 'generic',
+        'own_filer_org_ids', '[]'::jsonb),
+      'products', jsonb_build_array(
+        jsonb_build_object('slug', 'mpaq1', 'name', 'MPA Q1', 'kind', 'os', 'aliases', '[]'::jsonb)
+      )
+    )
+  )
+$$;
+
+-- ------------------------------------------------------------------ table & privileges
+
+select ok(
+  (select relrowsecurity from pg_class where oid = 'public.multi_product_aliases'::regclass),
+  'P1 public.multi_product_aliases has RLS enabled');
+select is(pg_temp.attempt('anon', 'select * from public.multi_product_aliases'), '42501',
+  'P2 anon cannot read multi_product_aliases');
+select is(pg_temp.attempt('authenticated', 'select * from public.multi_product_aliases'), '42501',
+  'P3 authenticated cannot read multi_product_aliases');
+select is(pg_temp.attempt('anon', 'select ops.seed_catalog(''[]''::jsonb)'), '42501',
+  'P4 anon cannot call ops.seed_catalog');
+select is(pg_temp.attempt('service_role', 'select ops.seed_catalog(''[]''::jsonb)'), '42501',
+  'P5 service_role cannot call ops.seed_catalog directly');
+select is(pg_temp.attempt('service_role', 'select ops.seed_multi_product_aliases(''[]''::jsonb, 12)'), '42501',
+  'P6 service_role cannot call ops.seed_multi_product_aliases directly');
+
+-- ------------------------------------------------------------------ seed_catalog atomic & validation (Condition 8)
+
+-- Seed initial vendors (mpav + mpaw) with no multi aliases.
+select is(pg_temp.state(format('select public.seed_catalog(%L::jsonb)', pg_temp.cat())), 'ok',
+  'S1 seed_catalog accepts an empty multi_product_aliases array');
+
+-- CVE fixtures (published, in-scope).
+insert into public.cve_records (cve_id, in_scope, raw, raw_sha256)
+select 'CVE-2026-' || (98000 + n), 'since_2024', '{}'::jsonb, repeat('a', 64) from generate_series(1, 8) n;
+
+-- Existing unmapped entry on CVE-2026-98001 for the combined string (with an open unmapped_product issue).
+insert into public.affected_entries (cve_id, container, vendor_raw, product_raw, vendor_id, product_id,
+                                     default_status, rules, normalizer_version, entry_sha256)
+values ('CVE-2026-98001', 'cna', 'MPA Vendor', '  MPA P1, MPA P2  ', pg_temp.vid('mpav'), null, 'unknown',
+        '[{"kind": "unspecified", "status": "affected", "parser": "generic:na", "raw": {"version": "N/A"}}]'::jsonb,
+        '12', repeat('b', 64));
+
+-- Validation refusals (Condition 8) + atomicity check.
+select isnt(pg_temp.state(format('select public.seed_catalog(%L::jsonb)',
+  pg_temp.cat('[{"cna_vendor":"MPA Vendor","cna_product":"MPA P1, MPA P2","products":["mpap1"],"evidence":"e","reviewed":"2026-12-29"}]'::jsonb))),
+  'ok', 'V1 seed refuses multi_product_aliases with fewer than 2 products');
+
+select isnt(pg_temp.state(format('select public.seed_catalog(%L::jsonb)',
+  pg_temp.cat('[{"cna_vendor":"MPA Vendor","cna_product":"MPA P1, MPA P2","products":["mpap1","mpaq1"],"evidence":"e","reviewed":"2026-12-29"}]'::jsonb))),
+  'ok', 'V2 seed refuses product slug not in the same vendor file');
+
+select isnt(pg_temp.state(format('select public.seed_catalog(%L::jsonb)',
+  pg_temp.cat('[{"cna_vendor":"MPA Vendor","cna_product":"MPA P1, MPA P2","products":["mpap1","mpap1"],"evidence":"e","reviewed":"2026-12-29"}]'::jsonb))),
+  'ok', 'V3 seed refuses duplicate product slugs in one row');
+
+select isnt(pg_temp.state(format('select public.seed_catalog(%L::jsonb)',
+  pg_temp.cat(
+    '[{"cna_vendor":"MPA Vendor","cna_product":"MPA P1, MPA P2","products":["mpap1","mpap2"],"evidence":"e","reviewed":"2026-12-29"}]'::jsonb,
+    '[{"source":"cna","vendor":"MPA Vendor","product":"mpa p1, mpa p2"}]'::jsonb))),
+  'ok', 'V4 seed refuses collision with a plain CNA alias (case/space insensitive)');
+
+select is((select count(*)::int from public.product_aliases where vendor_id = pg_temp.vid('mpav')), 0,
+  'V5 failed multi_product_aliases seed rolls back the plain alias write atomically');
+
+select isnt(pg_temp.state(format('select public.seed_catalog(%L::jsonb)',
+  pg_temp.cat(
+    '[{"cna_vendor":"MPA Vendor","cna_product":"MPA P1, MPA P2","products":["mpap1","mpap2"],"evidence":"e","reviewed":"2026-12-29"}]'::jsonb,
+    '[]'::jsonb,
+    '[{"source":"cna","vendor":"MPA Vendor","product":"MPA P1, MPA P2","reason":"excluded"}]'::jsonb))),
+  'ok', 'V6 seed refuses collision with an out_of_scope CNA alias');
+
+select isnt(pg_temp.state(format('select public.seed_catalog(%L::jsonb)',
+  pg_temp.cat('[{"cna_vendor":"MPA Vendor","cna_product":"MPA P1, MPA P2","products":["mpap1","mpap2"],"evidence":"e","reviewed":"2026-12-29","extra":1}]'::jsonb))),
+  'ok', 'V7 seed refuses unknown key on a multi_product_aliases row');
+
+-- ------------------------------------------------------------------ catalog_kev & rev fencing (Condition 6)
+
+create temp table t_rev (k text primary key, rev text);
+insert into t_rev values ('before', public.catalog_kev()->>'rev');
+
+select is(pg_temp.state(format('select public.seed_catalog(%L::jsonb)',
+  pg_temp.cat('[{"cna_vendor":"MPA Vendor","cna_product":"MPA P1, MPA P2","products":["mpap1","mpap2"],"evidence":"panel 2026-12-29","reviewed":"2026-12-29"}]'::jsonb))),
+  'ok', 'S2 seed_catalog writes a valid multi_product_aliases row');
+
+select ok(
+  public.catalog_kev()->'multi_product_aliases' @> jsonb_build_array(jsonb_build_object(
+    'vendor_id', pg_temp.vid('mpav'),
+    'cna_vendor', 'MPA Vendor',
+    'cna_product', 'MPA P1, MPA P2',
+    'product_ids', jsonb_build_array(pg_temp.pid('mpap1'), pg_temp.pid('mpap2')))),
+  'K1 catalog_kev returns multi_product_aliases row');
+
+select is(
+  (select string_agg(k, ',' order by k)
+     from jsonb_object_keys((select m from jsonb_array_elements(public.catalog_kev()->'multi_product_aliases') m
+                              where m->>'cna_product' = 'MPA P1, MPA P2')) k),
+  'cna_product,cna_vendor,product_ids,vendor_id',
+  'K2 catalog_kev multi_product_aliases row carries no free text (evidence/reviewed omitted)');
+
+select isnt(public.catalog_kev()->>'rev', (select rev from t_rev where k = 'before'),
+  'K3 catalog_kev.rev changes when multi_product_aliases changes (Condition 6)');
+
+select is((select normalizer_version from public.affected_entries where cve_id = 'CVE-2026-98001'),
+  'multi_product_alias', 'S3 adding a multi_product_aliases row marks matching stored CVE entries stale');
+
+select is((select count(*)::int from public.jobs where dedup_key = 'renormalize_cve:CVE-2026-98001' and status = 'pending'),
+  1, 'S4 adding a multi_product_aliases row queues renormalize_cve for matching CVE');
+
+-- ------------------------------------------------------------------ marker, trigger & Condition 9 issue resolution
+
+-- CVE-2026-98001 had an open unmapped_product issue from its unmapped entry above.
+select is(pg_temp.issues('CVE-2026-98001'), 1, 'I1 CVE-2026-98001 starts with 1 open unmapped_product issue');
+
+-- Simulate worker re-parse replacing the unmapped entry with two multi-product copies (case/space variant product_raw, Condition 5).
+delete from public.affected_entries where cve_id = 'CVE-2026-98001';
+insert into public.affected_entries (cve_id, container, vendor_raw, product_raw, vendor_id, product_id,
+                                     default_status, rules, normalizer_version, entry_sha256)
+values
+  ('CVE-2026-98001', 'cna', 'MPA Vendor', '  mpa p1, mpa p2  ', pg_temp.vid('mpav'), pg_temp.pid('mpap1'), 'unknown',
+   '[{"kind": "unspecified", "status": "affected", "parser": "generic:na", "raw": {"version": "N/A"}}]'::jsonb, '12', repeat('c', 64)),
+  ('CVE-2026-98001', 'cna', 'MPA Vendor', '  mpa p1, mpa p2  ', pg_temp.vid('mpav'), pg_temp.pid('mpap2'), 'unknown',
+   '[{"kind": "unspecified", "status": "affected", "parser": "generic:na", "raw": {"version": "N/A"}}]'::jsonb, '12', repeat('c', 64));
+
+select is(
+  (select array_agg(product_id order by product_id) from public.affected_entries where cve_id = 'CVE-2026-98001'),
+  array[pg_temp.pid('mpap1'), pg_temp.pid('mpap2')],
+  'T1 resolve trigger keeps multi-product copies on alias_key match (Condition 5)');
+
+select is(pg_temp.issues('CVE-2026-98001'), 0,
+  'T2 resolve trigger resolves open unmapped_product issue when multi-product copies are written (Condition 9)');
+
+-- Negative control: an unlisted product (mpap3) on the same string loses its product and opens an issue.
+insert into public.affected_entries (cve_id, container, vendor_raw, product_raw, vendor_id, product_id,
+                                     default_status, rules, normalizer_version, entry_sha256)
+values ('CVE-2026-98002', 'cna', 'MPA Vendor', 'MPA P1, MPA P2', pg_temp.vid('mpav'), pg_temp.pid('mpap3'), 'unknown',
+        '[{"kind": "unspecified"}]'::jsonb, '12', repeat('d', 64));
+
+select is((select product_id from public.affected_entries where cve_id = 'CVE-2026-98002'), null::bigint,
+  'T3 unlisted product on multi-product string is nulled by trigger');
+select is(pg_temp.issues('CVE-2026-98002'), 1,
+  'T4 unlisted product on multi-product string opens unmapped_product issue');
+
+-- Negative control: wrong vendor (mpaw) with same string is nulled.
+insert into public.affected_entries (cve_id, container, vendor_raw, product_raw, vendor_id, product_id,
+                                     default_status, rules, normalizer_version, entry_sha256)
+values ('CVE-2026-98003', 'cna', 'MPA Other', 'MPA P1, MPA P2', pg_temp.vid('mpaw'), pg_temp.pid('mpaq1'), 'unknown',
+        '[{"kind": "unspecified"}]'::jsonb, '12', repeat('e', 64));
+
+select is((select product_id from public.affected_entries where cve_id = 'CVE-2026-98003'), null::bigint,
+  'T5 same product string under another vendor is not matched');
+
+-- ------------------------------------------------------------------ 2026-12-29 panel: issue-dedup invariant
+
+-- CVE-2026-98004: gate fails (readable rules) -> ingest writes product_id = null, then writes inert-row issue.
+insert into public.affected_entries (cve_id, container, vendor_raw, product_raw, vendor_id, product_id,
+                                     default_status, rules, normalizer_version, entry_sha256)
+values ('CVE-2026-98004', 'cna', 'MPA Vendor', 'MPA P1, MPA P2', pg_temp.vid('mpav'), null, 'unknown',
+        '[{"kind": "exact", "value": "1.0", "status": "affected", "parser": "generic:exact", "raw": {"version": "1.0"}}]'::jsonb,
+        '12', repeat('f', 64));
+insert into public.ingest_issues (kind, cve_id, vendor_raw, product_raw, raw_value)
+values ('unmapped_product', 'CVE-2026-98004', 'MPA Vendor', 'MPA P1, MPA P2', 'multi-product alias did not apply: rules parse');
+
+select is(pg_temp.issues('CVE-2026-98004'), 1,
+  'D1 inert multi-product row leaves exactly 1 open unmapped_product issue (no blank + message duplicate)');
+select is((select raw_value from public.ingest_issues where kind = 'unmapped_product' and cve_id = 'CVE-2026-98004' and resolved_at is null),
+  'multi-product alias did not apply: rules parse',
+  'D2 the kept open issue carries the inert-row explanation');
+
+-- Reverse order (CVE-2026-98005): inert-row issue already open, then entry re-inserted with product_id = null.
+insert into public.ingest_issues (kind, cve_id, vendor_raw, product_raw, raw_value)
+values ('unmapped_product', 'CVE-2026-98005', 'MPA Vendor', 'MPA P1, MPA P2', 'multi-product alias did not apply: rules parse');
+insert into public.affected_entries (cve_id, container, vendor_raw, product_raw, vendor_id, product_id,
+                                     default_status, rules, normalizer_version, entry_sha256)
+values ('CVE-2026-98005', 'cna', 'MPA Vendor', 'MPA P1, MPA P2', pg_temp.vid('mpav'), null, 'unknown',
+        '[{"kind": "exact", "value": "1.0", "status": "affected", "parser": "generic:exact", "raw": {"version": "1.0"}}]'::jsonb,
+        '12', repeat('f', 64));
+
+select is(pg_temp.issues('CVE-2026-98005'), 1,
+  'D3 reverse order (issue before entry) also leaves exactly 1 open unmapped_product issue');
+
+-- ------------------------------------------------------------------ alias_reconcile sweep & narrowing (Condition 10)
+
+select is(pg_temp.state('select ops.alias_reconcile()'), 'ok', 'R1 alias_reconcile runs cleanly');
+
+select is(
+  (select array_agg(product_id order by product_id) from public.affected_entries where cve_id = 'CVE-2026-98001'),
+  array[pg_temp.pid('mpap1'), pg_temp.pid('mpap2')],
+  'R2 sweep leaves multi-product copies alone (Condition 10)');
+select is(pg_temp.issues('CVE-2026-98001'), 0,
+  'R3 sweep opens no issue for valid multi-product copies');
+select is(pg_temp.issues('CVE-2026-98004'), 1,
+  'R4 sweep keeps single open inert-row issue on gate-failing CVE');
+
+-- Narrow the row: replace mpap2 with mpap3 (so mpap2 is no longer listed).
+select is(pg_temp.state(format('select public.seed_catalog(%L::jsonb)',
+  pg_temp.cat('[{"cna_vendor":"MPA Vendor","cna_product":"MPA P1, MPA P2","products":["mpap1","mpap3"],"evidence":"narrowed","reviewed":"2026-12-29"}]'::jsonb))),
+  'ok', 'R5 seed_catalog narrows multi_product_aliases row (mpap2 -> mpap3)');
+
+select is(pg_temp.state('select ops.alias_reconcile()'), 'ok', 'R6 alias_reconcile runs after narrowing');
+
+select is(
+  (select count(*)::int from public.affected_entries where cve_id = 'CVE-2026-98001' and product_id = pg_temp.pid('mpap1')),
+  1, 'R7 sweep keeps remaining listed product copy (mpap1)');
+select is(
+  (select count(*)::int from public.affected_entries where cve_id = 'CVE-2026-98001' and product_id is null),
+  1, 'R8 sweep nulls the narrowed-out copy (mpap2 -> null, Condition 10)');
+select is(pg_temp.issues('CVE-2026-98001'), 1,
+  'R9 sweep opens an unmapped_product issue for the narrowed-out copy (Condition 10)');
+
+-- Removing the row completely clears multi_product_aliases and restores catalog_kev.rev.
+select is(pg_temp.state(format('select public.seed_catalog(%L::jsonb)', pg_temp.cat('[]'::jsonb))),
+  'ok', 'R10 seed_catalog removes multi_product_aliases when empty');
+select is(public.catalog_kev()->>'rev', (select rev from t_rev where k = 'before'),
+  'R11 catalog_kev.rev returns to baseline once row is removed');
+
+select * from finish();
+
+rollback;
