@@ -212,6 +212,8 @@ begin
   -- blank '' unmapped_product row on the same key so unmapped_over_24h is never double-counted.
   -- A resolved row of the same issue is reopened here: the writers' upsert only moves last_seen_at, so
   -- without this the string would have no open issue, and the publisher lists unmapped strings from open issues.
+  -- One row per ops.alias_key: the open one, else the one resolved last. A row that is open, or that this
+  -- transaction resolved (a record with a readable entry beside copies), keeps its age for unmapped_over_24h.
   if new.kind = 'unmapped_product' and new.raw_value like 'multi-product alias%' then
     update public.ingest_issues o
        set resolved_at = pg_catalog.now()
@@ -219,11 +221,15 @@ begin
        and pg_catalog.lower(o.vendor_raw) = pg_catalog.lower(new.vendor_raw)
        and ops.alias_key(o.product_raw) = ops.alias_key(new.product_raw);
     update public.ingest_issues o
-       set resolved_at = null, alerted_at = null,
-           first_seen_at = pg_catalog.now(), last_seen_at = pg_catalog.now()
-     where o.kind = new.kind and o.cve_id = new.cve_id and o.raw_value = new.raw_value
-       and pg_catalog.lower(o.vendor_raw) = pg_catalog.lower(new.vendor_raw)
-       and pg_catalog.lower(o.product_raw) = pg_catalog.lower(new.product_raw);
+       set resolved_at = null, last_seen_at = pg_catalog.now(),
+           alerted_at = case when o.resolved_at < pg_catalog.now() then null else o.alerted_at end,
+           first_seen_at = case when o.resolved_at < pg_catalog.now() then pg_catalog.now() else o.first_seen_at end
+     where o.id = (select i.id from public.ingest_issues i
+                    where i.kind = new.kind and i.cve_id = new.cve_id and i.raw_value = new.raw_value
+                      and pg_catalog.lower(i.vendor_raw) = pg_catalog.lower(new.vendor_raw)
+                      and ops.alias_key(i.product_raw) = ops.alias_key(new.product_raw)
+                    order by i.resolved_at desc nulls first, i.id
+                    limit 1);
     if found then
       return null;
     end if;
