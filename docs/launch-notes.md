@@ -30,7 +30,7 @@ Sources: `coverage` in the published `index.json`, [ARCHITECTURE](ARCHITECTURE.m
 
 ## Products that only give `unverified` today
 
-The tool needs a version pattern for a product before it can compare versions. Without one, every version is `unverified`. On 29 December 2026 at 05:53 UTC, 49 of the 173 products in the published catalog had no pattern (124 had one, including all 6 SonicWall products and Cisco Meraki MX). These are the common ones without a pattern:
+The tool needs a version pattern for a product before it can compare versions. Without one, every version is `unverified`. On 30 December 2026 at 03:07 UTC, 40 of the 173 products in the published catalog had no pattern (133 had one, including all 6 SonicWall products and Cisco Meraki MX). These are the common ones without a pattern:
 
 | Vendor | Common products with no pattern |
 |---|---|
@@ -38,10 +38,10 @@ The tool needs a version pattern for a product before it can compare versions. W
 | Fortinet | FortiOS-6K7K, FortiSandbox Cloud, FortiSandbox PaaS |
 | Netgate | pfSense, when the inventory does not say CE or Plus |
 | QNAP | Hyper Data Protector, License Center, Notification Center, Photo Station |
-| Ubiquiti | UniFi Access Points, UniFi Gateways, UniFi Network Application, UniFi Protect Application |
+| Ubiquiti | UniFi Access Application, UniFi Protect Application, LTU PTP |
 | WatchGuard | Fireware OS |
 
-The counts come from the [published index](https://edgewatchlist.com/data/v1/index.json) at sequence 780 and its [catalog](https://edgewatchlist.com/data/v1/catalog.91f222279f115a8a.json).
+The counts come from the [published index](https://edgewatchlist.com/data/v1/index.json) at sequence 818 and its [catalog](https://edgewatchlist.com/data/v1/catalog.905f85fa27988231.json).
 
 A product with a pattern can still give `unverified` when a CVE record is written in a form the tool cannot read, or when an override marks a record `unverified`.
 
@@ -68,13 +68,13 @@ We labelled 222 CVE and version pairs from 93 CVEs, each from the vendor's own a
 
 | Vendor | `affected` labels | Missed (95% interval) | `affected` labels that came out `unverified` | All labels with a definite answer | Products with a version pattern | Left out |
 |---|---|---|---|---|---|---|
-| Cisco | 22 | 0 of 22 (0% to 15.4%) | 15 of 22 (68.2%) | 11 of 35 (31.4%) | 18 of 48 (37.5%) | 12 |
+| Cisco | 22 | 0 of 22 (0% to 15.4%) | 15 of 22 (68.2%) | 11 of 35 (31.4%) | 20 of 48 (41.7%) | 12 |
 | Fortinet | 23 | 0 of 23 (0% to 14.8%) | 0 of 23 (0%) | 35 of 35 (100%) | 31 of 34 (91.2%) | 0 |
-| Netgate (pfSense) | 22 | 0 of 22 (0% to 15.4%) | 0 of 22 (0%) | 26 of 26 (100%) | 2 of 4 (50%) | 7 |
+| Netgate (pfSense) | 22 | 0 of 22 (0% to 15.4%) | 0 of 22 (0%) | 26 of 26 (100%) | 3 of 4 (75%) | 7 |
 | QNAP | 21 | 0 of 21 (0% to 16.1%) | 10 of 21 (47.6%) | 19 of 35 (54.3%) | 34 of 38 (89.5%) | 8 |
 | SonicWall | 20 | 0 of 20 (0% to 16.8%) | 0 of 20 (0%) | 29 of 30 (96.7%) | 6 of 6 (100%) | 1 |
-| Ubiquiti | 20 | 0 of 20 (0% to 16.8%) | 6 of 20 (30%) | 19 of 29 (65.5%) | 31 of 38 (81.6%) | 0 |
-| WatchGuard | 20 | 0 of 20 (0% to 16.8%) | 19 of 20 (95%) | 2 of 32 (6.3%) | 2 of 5 (40%) | 0 |
+| Ubiquiti | 20 | 0 of 20 (0% to 16.8%) | 5 of 20 (25%) | 20 of 29 (69%) | 35 of 38 (92.1%) | 0 |
+| WatchGuard | 20 | 0 of 20 (0% to 16.8%) | 19 of 20 (95%) | 2 of 32 (6.3%) | 4 of 5 (80%) | 0 |
 
 Sources: [labelled set README](labels/README.md), [accuracy figures](labels/accuracy.json), [skips](labels/SKIPS.md), D-45 in [DECISIONS](DECISIONS.md).
 
