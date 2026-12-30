@@ -148,6 +148,10 @@ for (const [name, e, over] of [
   ["an unknown rule kind", entry([CLOSED, { kind: "wildcard", status: "affected", parser: "generic", raw: { version: "7.*" } }]), {}],
   ["an unknown rule key (unknownIn)", entry([{ ...CLOSED, loExclusive: true }]), {}],
   ["has_unparsed: true", entry([CLOSED], { has_unparsed: true }), {}],
+  // The matcher does not read these exact values as one release (unreadExact), so the page may not either.
+  ["an exact value over 64 characters (CVE-2022-40684)", entry([exact("FortiOS 7.2.1, 7.2.0, 7.0.6, 7.0.5, 7.0.4, 7.0.3, 7.0.2, 7.0.1, 7.0.0; FortiSwitchManager 7.2.0, 7.0.0")]), {}],
+  ["an exact value that is a wildcard", entry([exact("5.x.x")]), {}],
+  ["an unread exact value beside a readable range", entry([CLOSED, exact("5.x.x")]), {}],
   ["the vendor in unverifiedVendors", entry([CLOSED]), { unverifiedVendors: new Map([["fortinet", "its file failed its hash check"]]) }],
 ] as [string, Json, Json][]) {
   test(`3 (+) synthetic unverified trigger: ${name}`, async () => {
