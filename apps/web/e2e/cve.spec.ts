@@ -209,3 +209,26 @@ test("C8. axe finds no violations on the CVE page, wide and narrow, and the page
   const [scroll, client] = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
   expect(scroll).toBeLessThanOrEqual(client);
 });
+
+test.describe("unmatched product guidance", () => {
+  const data = build();
+  const vendor = data.vendors.get("fortinet")!;
+  const id = "CVE-2018-13379";
+  vendor.cves = [{ id, state: "published", entries: [], references: [] }];
+  vendor.unmapped_products = [{ product_raw: "Fortinet FortiOS, FortiProxy", cves: [id] }];
+  test.use({ dataFiles: publishedFiles(INGEST_AT, data) });
+  for (const width of [320, 1280]) test("one keyboard-accessible explanation at " + width, async ({ page }) => {
+    await page.setViewportSize({width,height:800});
+    await page.goto("/#/cve/"+id);
+    const affected = page.getByTestId("cve-affected");
+    await expect(affected).toContainText("No verified fix is available");
+    await expect(page.locator("[data-warning]")).toHaveCount(1);
+    const link = affected.getByRole("link");
+    await expect(link).toHaveAttribute("href","https://nvd.nist.gov/vuln/detail/"+id);
+    await link.focus();
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Shift+Tab");
+    await expect(link).toBeFocused();
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  });
+});

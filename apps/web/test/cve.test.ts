@@ -1134,3 +1134,20 @@ test("A multi-product CVE explains train limits once", async () => {
   const html = await renderCve(corpusSync(["CVE-2025-62675"]), "/cve/CVE-2025-62675");
   assert.equal(sectionText(html, "cve-affected")?.split(COPY.q3).length, 2);
 });
+
+test("combined source label has one explanation, one advisory route and no guessed fix", async () => {
+  const id = "CVE-2018-13379";
+  const raw = "Fortinet FortiOS, FortiProxy";
+  const s = fortiosSync(id, []);
+  cveOf(s,"fortinet").references = [];
+  (s.vendors.get("fortinet") as Json[])[0].unmapped_products = [{product_raw:raw,cves:[id]}];
+  const html = await renderCve(s, "/cve/"+id);
+  const affected = section(html,"cve-affected") ?? "";
+  assert.equal(count(textOf(html),raw),1);
+  assert.equal(count(affected,"<a "),1);
+  assert.ok(hasAnchor(affected,nvd(id)));
+  assert.match(textOf(affected),/verify affected versions separately/);
+  assert.equal(count(textOf(html),"No verified fix is available"),1);
+  assert.equal(count(html,"data-warning="),1);
+  assert.ok(noFix(textOf(html)));
+});
