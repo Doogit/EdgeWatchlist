@@ -224,13 +224,13 @@ test("C21 the checker's Try again button has its own accessible name", async () 
   assert.match(h, /<button[^>]*aria-label="Try again: load the data for the checker"[^>]*>\s*Try again\s*<\/button>/);
 });
 
-test("C15 Home shows the checker first, then the table, then the CLI link, with the privacy line", () => {
+test("C15 Home shows the checker first, then Active edge threats, then the CLI link, with the privacy line (D-68)", () => {
   const value = { load: { state: "loading" } as Load, rows: [], setRows: () => {}, retry: () => {}, cancel: () => {} };
   const h = renderToStaticMarkup(createElement(DataContext.Provider, { value }, createElement(Home)));
   const at = (s: string) => h.indexOf(s);
   assert.ok(at("Your device list stays in this browser.") > 0, "privacy line");
   assert.match(h, /<div aria-live="polite">/, "the checker's result is one live region");
   assert.ok(at("Check one device") > 0, "checker heading");
-  assert.ok(at("Check one device") < at("Lowest version with no listed CVE"), "checker before table");
-  assert.ok(at("Lowest version with no listed CVE") < at("releases"), "table before CLI link");
+  assert.ok(at("Check one device") < at("Active edge threats"), "checker before active threats");
+  assert.ok(at("Active edge threats") < at("releases"), "active threats before CLI link");
 });
