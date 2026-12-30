@@ -16,7 +16,8 @@
 --      for (cve_id, lower(vendor_raw), alias_key(product_raw)) except stale KEV attributions.
 --    - Issue-dedup invariant: an unmapped entry never opens a blank '' issue if any open
 --      unmapped_product issue already exists for that key, and inserting a 'multi-product alias%'
---      issue resolves any open blank '' issue for that key so unmapped_over_24h is never double-counted.
+--      issue resolves any open blank '' issue for that key so unmapped_over_24h does not count it twice.
+--      Removing a row can still leave both open for its key: the count is then one high until they resolve.
 --      It also reopens a resolved row of the same issue, so a rewrite never leaves the string without one.
 -- 5. Atomic seed (Q3): moves 0026's seed_catalog to ops.seed_catalog (internal) and wraps it with
 --    ops.seed_multi_product_aliases in one public.seed_catalog transaction. Validates shape, slugs
@@ -209,7 +210,7 @@ begin
   end if;
 
   -- 0033 (issue-dedup invariant): a specific inert multi-product alias issue supersedes any open
-  -- blank '' unmapped_product row on the same key so unmapped_over_24h is never double-counted.
+  -- blank '' unmapped_product row on the same key so unmapped_over_24h does not count the string twice.
   -- A resolved row of the same issue is reopened here: the writers' upsert only moves last_seen_at, so
   -- without this the string would have no open issue, and the publisher lists unmapped strings from open issues.
   -- One row per ops.alias_key: the open one, else the one resolved last. A row that is open, or that this
