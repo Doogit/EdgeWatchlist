@@ -139,7 +139,7 @@ function clean(s: string): string {
   return chars.length > CELL_CAP ? `${chars.slice(0, CELL_CAP).join("")}…` : out;
 }
 
-function mdCell(s: string): string {
+export function mdCell(s: string): string {
   return clean(s)
     .replaceAll("\\", "\\\\")
     .replaceAll("&", "&amp;")

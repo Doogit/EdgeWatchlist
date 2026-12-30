@@ -69,7 +69,7 @@ export function eolOf(catalog: unknown, vendor: string, productSlug: string, ent
 
 export function Unverified({ id, cve }: { id: string; cve: Obj | null }) {
   return (
-    <p>
+    <p data-warning="generic">
       {UNVERIFIED}. Check the advisory: <AdvisoryLink id={id} cve={cve} />
     </p>
   );
@@ -129,12 +129,12 @@ export function Affected({ id, cve, blocks }: { id: string; cve: Obj; blocks: Ve
           ))}
           {b.unmatched.map((u) => (
             <div key={u}>
-              <p>{unmatchedLine(u)}</p>
+              <p data-warning="unmatched">{unmatchedLine(u)}</p>
               <Unverified id={id} cve={cve} />
             </div>
           ))}
           {b.products.length === 0 && b.unmatched.length === 0 && <Unverified id={id} cve={cve} />}
-          {b.unlisted && <p>{UNLISTED_NOTE}</p>}
+          {b.unlisted && <p data-warning="unlisted">{UNLISTED_NOTE}</p>}
         </div>
       ))}
       {blocks.some((b) => b.products.some((p) => p.unverified === null)) && <p>{Q3_NOTE}</p>}
