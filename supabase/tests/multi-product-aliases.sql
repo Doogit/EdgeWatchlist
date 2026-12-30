@@ -26,7 +26,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(41);
+select plan(48);
 
 -- ------------------------------------------------------------------ helpers
 
@@ -269,6 +269,57 @@ values ('CVE-2026-98005', 'cna', 'MPA Vendor', 'MPA P1, MPA P2', pg_temp.vid('mp
 
 select is(pg_temp.issues('CVE-2026-98005'), 1,
   'D3 reverse order (issue before entry) also leaves exactly 1 open unmapped_product issue');
+
+-- Rewrites as the ingest writers do them: entries replaced first, then the issue upserted, and the upsert only
+-- moves last_seen_at. An entry that stays unmapped must keep its open issue on every rewrite, because the
+-- publisher lists unmapped strings from open issues only.
+insert into public.cve_records (cve_id, in_scope, raw, raw_sha256)
+select 'CVE-2026-' || n, 'since_2024', '{}'::jsonb, repeat('a', 64) from generate_series(98101, 98104) n;
+
+-- shape: 'rc' = readable entry, then copies; 'cr' = copies, then readable; 'r' = readable only; 'c' = copies only.
+create function pg_temp.rewrite(cve text, shape text, product text default 'MPA P1, MPA P2') returns void
+language plpgsql as $$
+begin
+  delete from public.affected_entries where cve_id = cve;
+  insert into public.affected_entries (cve_id, container, vendor_raw, product_raw, vendor_id, product_id,
+                                       default_status, rules, normalizer_version, entry_sha256)
+  select cve, 'cna', 'MPA Vendor', product, pg_temp.vid('mpav'), x.pid, 'unknown', x.rules, '12', repeat('b', 64)
+    from (select 1 as o, null::bigint as pid,
+                 '[{"kind": "exact", "value": "1.0", "status": "affected", "parser": "generic:exact", "raw": {"version": "1.0"}}]'::jsonb as rules
+           where shape in ('rc', 'cr', 'r')
+          union all
+          select case when shape = 'cr' then 0 else 2 end, p,
+                 '[{"kind": "unspecified", "status": "affected", "parser": "generic:na", "raw": {"version": "N/A"}}]'::jsonb
+            from unnest(array[pg_temp.pid('mpap1'), pg_temp.pid('mpap2')]) p
+           where shape in ('rc', 'cr', 'c')) x
+   order by x.o;
+  if shape <> 'c' then
+    insert into public.ingest_issues (kind, cve_id, vendor_raw, product_raw, raw_value)
+    values ('unmapped_product', cve, 'MPA Vendor', product, 'multi-product alias did not apply: rules parse')
+    on conflict (kind, cve_id, pg_catalog.lower(vendor_raw), pg_catalog.lower(product_raw), raw_value)
+    do update set last_seen_at = pg_catalog.now();
+  end if;
+end;
+$$;
+
+select pg_temp.rewrite('CVE-2026-98101', 'rc');
+select is(pg_temp.issues('CVE-2026-98101'), 1, 'D4 readable entry beside copies: the first write has 1 open issue');
+select pg_temp.rewrite('CVE-2026-98101', 'rc');
+select is(pg_temp.issues('CVE-2026-98101'), 1, 'D5 readable entry before copies: a rewrite keeps 1 open issue');
+select pg_temp.rewrite('CVE-2026-98102', 'cr');
+select pg_temp.rewrite('CVE-2026-98102', 'cr');
+select is(pg_temp.issues('CVE-2026-98102'), 1, 'D6 copies before readable entry: a rewrite keeps 1 open issue');
+select pg_temp.rewrite('CVE-2026-98103', 'r');
+select pg_temp.rewrite('CVE-2026-98103', 'c');
+select is(pg_temp.issues('CVE-2026-98103'), 0, 'D7 inert, then applied: no open issue');
+select pg_temp.rewrite('CVE-2026-98103', 'r');
+select is(pg_temp.issues('CVE-2026-98103'), 1, 'D8 inert, applied, inert again: 1 open issue');
+
+-- A plain alias maps the string: a late inert message must not reopen a resolved issue.
+select pg_temp.rewrite('CVE-2026-98104', 'r', 'MPA P3');
+select is(pg_temp.issues('CVE-2026-98104'), 0, 'D9 a string a plain alias maps gets no open issue');
+select pg_temp.rewrite('CVE-2026-98104', 'r', 'MPA P3');
+select is(pg_temp.issues('CVE-2026-98104'), 0, 'D10 a rewrite does not reopen it');
 
 -- ------------------------------------------------------------------ alias_reconcile sweep & narrowing (Condition 10)
 
