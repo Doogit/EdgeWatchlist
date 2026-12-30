@@ -22,7 +22,7 @@ const text = (v: string) => escapeVisible(v, ROUTE_MAX);
 type SignalLine = { text: string; isKev?: boolean };
 
 /** The entry in words, or null when a present field is not in the schema's form (signals.1.0.schema.json). */
-function lines(e: Obj, dataDate: string): SignalLine[] | null {
+export function lines(e: Obj, dataDate: string): SignalLine[] | null {
   const out: SignalLine[] = [];
   if (e.kev !== undefined) {
     const k = e.kev;
