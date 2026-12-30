@@ -233,7 +233,9 @@ details,
 .cve-header-card,
 .signal-card,
 .cve-product-card,
-.vendor-text-body {
+.vendor-text-body,
+.vendor-card,
+.verdict-card {
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background-color: var(--panel);
@@ -289,6 +291,8 @@ select {
 select {
   font-family: var(--sans);
   min-width: 10.5rem;
+  white-space: nowrap;
+  padding-right: 1.75rem;
 }
 
 input[type="file"] {

@@ -6,7 +6,17 @@ import { matchPath, useLocation } from "react-router";
 const SITE = "Edge Watchlist";
 /** A CVE page's title names no CVE: the ID goes in the address fragment only (ARCHITECTURE, "Per-CVE page"). */
 const titleOf = (path: string) =>
-  matchPath("/", path) ? SITE : `${matchPath("/check", path) ? "Check your devices" : matchPath("/cve/:id", path) ? "CVE details" : "Page not found"} - ${SITE}`;
+  matchPath("/", path)
+    ? SITE
+    : `${
+        matchPath("/check", path)
+          ? "Check your devices"
+          : matchPath("/cve/:id", path)
+            ? "CVE details"
+            : matchPath("/versions", path)
+              ? "Lowest version with no listed CVE"
+              : "Page not found"
+      } - ${SITE}`;
 
 /** Focuses an element that is not a control, such as a heading, without moving the page; -1 keeps it out of the Tab order. */
 export function focusText(el: HTMLElement | null) {
