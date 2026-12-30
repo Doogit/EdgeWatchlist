@@ -1109,3 +1109,28 @@ test("15 (-) no priority: no rendered state uses a priority label, and the page 
   assert.doesNotMatch('const note = "no priority here";', PRIORITY_IMPORT);
   for (const f of pageSources()) assert.doesNotMatch(stripComments(readSrc(f)), PRIORITY_IMPORT, f);
 });
+
+test("CVE header shows calendar dates and a route home", async () => {
+  const id = "CVE-2026-104286";
+  const html = await renderCve(fortiosSync(id, [entry([CLOSED])]), `/cve/${id}`);
+  const header = sectionText(html, "cve-title") ?? "";
+  assert.match(header, /Published 2026-11-01\./);
+  assert.match(header, /Updated 2026-11-01\./);
+  assert.match(header, /Back to Edge Watchlist/);
+});
+
+test("CVE references keep the other sources and show the tagged advisory once", async () => {
+  const id = "CVE-2026-104286";
+  const url = "https://example.org/advisory";
+  const other = "https://example.org/report";
+  const references = [{ url: other }, { url, tags: ["vendor-advisory"] }, { url }];
+  const html = await renderCve(fortiosSync(id, [entry([CLOSED])], { references }), `/cve/${id}`);
+  const links = section(html, "cve-links") ?? "";
+  assert.ok(hasAnchor(links, other));
+  assert.equal(attributes(links).filter(([k, v]) => k === "href" && v === url).length, 1);
+});
+
+test("A multi-product CVE explains train limits once", async () => {
+  const html = await renderCve(corpusSync(["CVE-2025-62675"]), "/cve/CVE-2025-62675");
+  assert.equal(sectionText(html, "cve-affected")?.split(COPY.q3).length, 2);
+});
