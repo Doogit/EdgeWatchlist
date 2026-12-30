@@ -26,7 +26,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public;
 
-select plan(48);
+select plan(52);
 
 -- ------------------------------------------------------------------ helpers
 
@@ -274,7 +274,7 @@ select is(pg_temp.issues('CVE-2026-98005'), 1,
 -- moves last_seen_at. An entry that stays unmapped must keep its open issue on every rewrite, because the
 -- publisher lists unmapped strings from open issues only.
 insert into public.cve_records (cve_id, in_scope, raw, raw_sha256)
-select 'CVE-2026-' || n, 'since_2024', '{}'::jsonb, repeat('a', 64) from generate_series(98101, 98104) n;
+select 'CVE-2026-' || n, 'since_2024', '{}'::jsonb, repeat('a', 64) from generate_series(98101, 98105) n;
 
 -- shape: 'rc' = readable entry, then copies; 'cr' = copies, then readable; 'r' = readable only; 'c' = copies only.
 create function pg_temp.rewrite(cve text, shape text, product text default 'MPA P1, MPA P2') returns void
@@ -320,6 +320,35 @@ select pg_temp.rewrite('CVE-2026-98104', 'r', 'MPA P3');
 select is(pg_temp.issues('CVE-2026-98104'), 0, 'D9 a string a plain alias maps gets no open issue');
 select pg_temp.rewrite('CVE-2026-98104', 'r', 'MPA P3');
 select is(pg_temp.issues('CVE-2026-98104'), 0, 'D10 a rewrite does not reopen it');
+
+-- Strings that differ only in case or outer whitespace are one string (ops.alias_key), so they share one issue.
+select pg_temp.rewrite('CVE-2026-98105', 'r');
+select pg_temp.rewrite('CVE-2026-98105', 'r', ' mpa p1, MPA P2 ');
+select is(pg_temp.issues('CVE-2026-98105'), 1, 'D11 a whitespace change while inert keeps 1 open issue');
+select pg_temp.rewrite('CVE-2026-98105', 'c');
+select pg_temp.rewrite('CVE-2026-98105', 'r', ' mpa p1, MPA P2 ');
+select is(pg_temp.issues('CVE-2026-98105'), 1, 'D12 a whitespace variant reopens the string''s resolved issue');
+
+-- unmapped_over_24h counts from first_seen_at. A mixed record's rewrite resolves and reopens its issue in one
+-- transaction, which must not restart the age; an issue resolved by an earlier write starts again.
+update public.ingest_issues set first_seen_at = now() - interval '3 days', alerted_at = now() - interval '2 days'
+ where cve_id in ('CVE-2026-98101', 'CVE-2026-98102') and resolved_at is null;
+select pg_temp.rewrite('CVE-2026-98101', 'rc');
+select pg_temp.rewrite('CVE-2026-98102', 'cr');
+select is(
+  (select count(*)::int from public.ingest_issues
+    where cve_id in ('CVE-2026-98101', 'CVE-2026-98102') and resolved_at is null
+      and first_seen_at = now() - interval '3 days' and alerted_at = now() - interval '2 days'),
+  2, 'D13 a mixed record''s rewrite keeps the issue''s age and alert time');
+select pg_temp.rewrite('CVE-2026-98103', 'c');
+update public.ingest_issues set first_seen_at = now() - interval '3 days', alerted_at = now() - interval '2 days',
+                                resolved_at = now() - interval '1 day'
+ where cve_id = 'CVE-2026-98103';
+select pg_temp.rewrite('CVE-2026-98103', 'r');
+select is(
+  (select count(*)::int from public.ingest_issues
+    where cve_id = 'CVE-2026-98103' and resolved_at is null and first_seen_at = now() and alerted_at is null),
+  1, 'D14 an issue resolved by an earlier write starts a new age when it reopens');
 
 -- ------------------------------------------------------------------ alias_reconcile sweep & narrowing (Condition 10)
 
