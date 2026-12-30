@@ -34,7 +34,7 @@ The tool needs a version pattern for a product before it can compare versions. W
 
 | Vendor | Common products with no pattern |
 |---|---|
-| Cisco | IOS, IOS XE, IOS XR, Meraki MR, FXOS, Wireless LAN Controller (AireOS), Catalyst SD-WAN Manager, Small Business RV routers |
+| Cisco | IOS, IOS XE, IOS XR, Meraki MR, FXOS, Wireless LAN Controller (AireOS), Catalyst SD-WAN Manager, Secure Email, Small Business RV routers, Small Business Smart and Managed Switches |
 | Fortinet | FortiOS-6K7K, FortiSandbox Cloud, FortiSandbox PaaS |
 | Netgate | pfSense, when the inventory does not say CE or Plus |
 | QNAP | Hyper Data Protector, License Center, Notification Center, Photo Station |
@@ -64,7 +64,7 @@ We labelled 222 CVE and version pairs from 93 CVEs, each from the vendor's own a
 - A definite answer can be wrong. For 2 of the 26 pfSense labels, the tool said `affected` for a version the advisory calls fixed.
 - The set is small and leans toward advisories with simple version ranges. It is not weighted by what people run.
 - 28 candidates were left out, most because their advisory gave no usable version range.
-- The figures below come from `docs/labels/accuracy.json` (generated 2026-12-28, normaliser version 12) and are published on the [coverage page](https://edgewatchlist.com/coverage). The labelled-set run does not apply catalog `unverified_overrides` rows, so an overridden CVE can count as definite here and appear as `unverified` in published data (for example CVE-2024-12805 on SonicOS 7.0.1-5165).
+- The figures below come from `docs/labels/accuracy.json` (generated 2026-12-28, normaliser version 12). The [coverage page](https://edgewatchlist.com/coverage) shows the missed, `unverified` and left-out figures, but not the definite-answer or version-pattern columns. The labelled-set run does not apply catalog `unverified_overrides` rows, so an overridden CVE can count as definite here and appear as `unverified` in published data (for example CVE-2024-12805 on SonicOS 7.0.1-5165).
 
 | Vendor | `affected` labels | Missed (95% interval) | `affected` labels that came out `unverified` | All labels with a definite answer | Products with a version pattern | Left out |
 |---|---|---|---|---|---|---|
