@@ -83,7 +83,7 @@ type PageModel =
  * state). It is built once per download, ID and date (CveBody memoises it), so the staleness tick does not probe
  * the fix lines again, nor work the end-of-life lines out again within a day.
  */
-function pageModel(result: Ok, index: CveIndex, id: string, today: string): PageModel {
+export function pageModel(result: Ok, index: CveIndex, id: string, today: string): PageModel {
   const hits = lookupCve(index, id);
   const unmatched = index.unmapped.get(id) ?? [];
   // Vendors whose data could not be checked: this CVE may be in it, found elsewhere or not.
