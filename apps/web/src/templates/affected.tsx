@@ -83,24 +83,29 @@ function Guidance({ id, cve, block }: { id: string; cve: Obj; block: VendorBlock
   const unmatched = block.unmatched.length > 0;
   if (unmatched || block.unlisted || !block.products.length) {
     return (
-      <p data-warning={unmatched ? "unmatched" : block.unlisted ? "unlisted" : "empty"}>
-        {block.products.length > 0 && <strong>{block.products.map((p) => p.name).join(", ")}. </strong>}
-        {unmatched && (
-          <>The record names a product we have not matched to our catalog: {block.unmatched.map((u) => escapeVisible(u, ROUTE_MAX)).join(" / ")}. </>
-        )}
-        {block.unlisted && <>{UNLISTED_NOTE} </>}
-        {unmatched || block.unlisted
-          ? "We cannot verify affected versions separately for these products."
-          : "The published record has no product version rules."}{" "}
-        No verified fix is available here. <AdvisoryLink id={id} cve={cve} />
-      </p>
+      <div data-warning={unmatched ? "unmatched" : block.unlisted ? "unlisted" : "empty"}>
+        {block.products.length > 0 && <h3>{block.products.map((p) => p.name).join(", ")}</h3>}
+        <p>
+          {unmatched && (
+            <>The record names a product we have not matched to our catalog: {block.unmatched.map((u) => `"${escapeVisible(u, ROUTE_MAX)}"`).join(", ")}. </>
+          )}
+          {block.unlisted && <>{UNLISTED_NOTE} </>}
+          {unmatched || block.unlisted
+            ? "We cannot verify affected versions separately for each product."
+            : "Our data has no version rules for this CVE, so we could not decide which versions it affects."}{" "}
+          No verified fix is available here. Check the advisory: <AdvisoryLink id={id} cve={cve} />
+        </p>
+      </div>
     );
   }
   return [...groups].map(([reason, names]) => (
-    <p key={reason} data-warning="unreadable">
-      <strong>{names.join(", ")}</strong>. {UNVERIFIED} because {escapeVisible(reason, 200)}. No verified fix is available here.{" "}
-      <AdvisoryLink id={id} cve={cve} />
-    </p>
+    <div key={reason} data-warning="unreadable">
+      <h3>{names.join(", ")}</h3>
+      <p>
+        {UNVERIFIED}. Reason: {escapeVisible(reason, 200).replace(/\.$/, "")}. No verified fix is available here. Check the advisory:{" "}
+        <AdvisoryLink id={id} cve={cve} />
+      </p>
+    </div>
   ));
 }
 
