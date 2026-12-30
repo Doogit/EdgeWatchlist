@@ -67,7 +67,7 @@ export function unreadableReason(entries: Obj[], vendor: string, profile: string
     for (const r of e.rules as Obj[]) {
       if (!READ_KINDS.includes(r.kind as string)) return "a rule is not a version statement";
       if (!READ_STATUSES.includes(r.status as string)) return "a rule's status is not stated";
-      if (r.kind === "exact" && unreadExact(r.value as string, read)) return "a version is not one release";
+      if (r.kind === "exact" && unreadExact(r.value as string, read)) return "a version could not be read";
     }
   }
   return null;
