@@ -70,9 +70,11 @@ const refsOf = (cve: Record<string, unknown>): Ref[] =>
   Array.isArray(cve.references) ? (cve.references.filter((r) => typeof r === "object" && r !== null) as Ref[]) : [];
 
 /** "The advisory": the first reference tagged vendor-advisory, else the first reference, else NVD. */
+const advisoryOf = (refs: Ref[]) => refs.find((r) => Array.isArray(r.tags) && r.tags.includes("vendor-advisory")) ?? refs[0];
+
 export function AdvisoryLink({ id, cve }: { id: string; cve: Record<string, unknown> | null }) {
   const refs = cve ? refsOf(cve) : [];
-  const tagged = refs.find((r) => Array.isArray(r.tags) && r.tags.includes("vendor-advisory")) ?? refs[0];
+  const tagged = advisoryOf(refs);
   return tagged ? <FetchedUrl url={tagged.url} /> : <NvdLink id={id} />;
 }
 
@@ -81,15 +83,19 @@ export type ExtraLink = { label: string; url: string };
 /** Section 7. `extra` holds catalog links (upgrade, end-of-life source, hardware end of life), already checked. */
 export function Links({ id, cve, extra }: { id: string; cve: Record<string, unknown> | null; extra: ExtraLink[] }) {
   const refs = cve ? refsOf(cve) : [];
+  const advisory = advisoryOf(refs);
+  const others = refs.filter((r) => r !== advisory && (typeof advisory?.url !== "string" || r.url !== advisory.url));
   return (
     <section data-testid="cve-links">
       <h2>Links</h2>
-      <p>
-        Advisory: <AdvisoryLink id={id} cve={cve} />
-      </p>
-      {refs.length > 0 && (
+      {advisory && (
+        <p>
+          Advisory: <FetchedUrl url={advisory.url} label={advisory.name} />
+        </p>
+      )}
+      {others.length > 0 && (
         <ul>
-          {refs.map((r, i) => (
+          {others.map((r, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: references have no identity of their own and never reorder
             <li key={i}>
               <FetchedUrl url={r.url} label={r.name} />
@@ -100,14 +106,14 @@ export function Links({ id, cve, extra }: { id: string; cve: Record<string, unkn
       )}
       <ul>
         <li>
-          <NvdLink id={id} />
+          {!advisory && "Advisory: "}<NvdLink id={id} />
         </li>
         <li>
           <CveOrgLink id={id} />
         </li>
         {extra.map((x) => (
           <li key={`${x.label}\0${x.url}`}>
-            {x.label}: <FetchedUrl url={x.url} />
+            <FetchedUrl url={x.url} label={x.label} />
           </li>
         ))}
       </ul>

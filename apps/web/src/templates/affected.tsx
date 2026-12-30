@@ -85,7 +85,6 @@ function Eol({ lines }: { lines: string[] }) {
           ))}
         </ul>
       )}
-      <p>{Q3_NOTE}</p>
     </>
   );
 }
@@ -138,6 +137,7 @@ export function Affected({ id, cve, blocks }: { id: string; cve: Obj; blocks: Ve
           {b.unlisted && <p>{UNLISTED_NOTE}</p>}
         </div>
       ))}
+      {blocks.some((b) => b.products.some((p) => p.unverified === null)) && <p>{Q3_NOTE}</p>}
     </section>
   );
 }

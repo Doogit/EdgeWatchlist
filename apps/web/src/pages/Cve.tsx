@@ -21,7 +21,7 @@ import { type ExtraLink, Links, linkUrl, NvdLink } from "../templates/links.tsx"
 import { Quotes, quotesInput } from "../templates/quotes/quotes.tsx";
 import { asEntry, fixLines, MAX_PROBE_WORK, probeWork, unreadableReason } from "../templates/rules.ts";
 import { Signals, type SignalsInput } from "../templates/signals.tsx";
-import { Title, withdrawnLine } from "../templates/title.tsx";
+import { calendarDay, Title, withdrawnLine } from "../templates/title.tsx";
 import { VendorText, type VendorTextInput } from "../templates/vendor-text.tsx";
 
 type Obj = Record<string, unknown>;
@@ -281,7 +281,7 @@ function CveBody({ raw, id }: { raw: string; id: string }) {
   const dataDate = result.index.status.last_ingest_at;
   const dataLine = (
     <p role="status">
-      Data from {escapeVisible(String(dataDate), ROUTE_MAX)} (index {String(result.index.seq)}).
+      Data from {calendarDay(dataDate) ?? escapeVisible(String(dataDate), ROUTE_MAX)}.
     </p>
   );
   const staleLine = stale ? (
