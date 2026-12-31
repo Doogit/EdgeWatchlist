@@ -365,8 +365,8 @@ language sql as $$
   select strpos(s, a) > 0 and strpos(s, b) > strpos(s, a)
     from (select prosrc as s from pg_proc where oid = to_regprocedure(fn)) x
 $$;
-select ok(pg_temp.before('public.seed_catalog(jsonb, text[])', 'insert into public.unverified_overrides', 'pg_advisory_xact_lock(24001)')
-      and pg_temp.before('public.seed_catalog(jsonb, text[])', 'pg_advisory_xact_lock(24001)', 'set normalizer_version = ''unverified_override'''),
+select ok(pg_temp.before('ops.seed_catalog(jsonb, text[])', 'insert into public.unverified_overrides', 'pg_advisory_xact_lock(24001)')
+      and pg_temp.before('ops.seed_catalog(jsonb, text[])', 'pg_advisory_xact_lock(24001)', 'set normalizer_version = ''unverified_override'''),
   'R5 seed_catalog takes the attribution lock after its override row writes and before it marks records');
 
 -- ----------------------------------------- drift check (an unchanged row, entries that disagree)

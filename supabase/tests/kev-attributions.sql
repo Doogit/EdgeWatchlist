@@ -177,9 +177,9 @@ select ok(public.catalog_kev()->'attributions' @> jsonb_build_array(jsonb_build_
     'product_ids', jsonb_build_array(pg_temp.pid('q2kp1'), pg_temp.pid('q2kp2')))),
   'catalog_kev returns the attribution row with its pins and product ids in order');
 
--- 0026 folds the override rows into rev (supabase/tests/unverified-overrides.sql).
-select is(public.catalog_kev()->>'rev', md5((public.catalog_kev()->'attributions')::text || (public.catalog_kev()->'overrides')::text),
-  'R1 catalog_kev returns rev, the md5 of its attribution rows and its override rows');
+-- 0026 folds the override rows into rev; 0033 folds multi_product_aliases into rev.
+select is(public.catalog_kev()->>'rev', md5((public.catalog_kev()->'attributions')::text || (public.catalog_kev()->'overrides')::text || (public.catalog_kev()->'multi_product_aliases')::text),
+  'R1 catalog_kev returns rev, the md5 of its attribution, override and multi-product alias rows');
 
 select results_eq($$
   select distinct case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end
@@ -631,8 +631,8 @@ language sql as $$
   select strpos(s, a) > 0 and strpos(s, b) > strpos(s, a)
     from (select prosrc as s from pg_proc where oid = to_regprocedure(fn)) x
 $$;
-select ok(pg_temp.before('public.seed_catalog(jsonb, text[])', 'insert into public.kev_attributions', 'pg_advisory_xact_lock(24001)')
-      and pg_temp.before('public.seed_catalog(jsonb, text[])', 'pg_advisory_xact_lock(24001)', 'set normalizer_version = ''kev_attribution'''),
+select ok(pg_temp.before('ops.seed_catalog(jsonb, text[])', 'insert into public.kev_attributions', 'pg_advisory_xact_lock(24001)')
+      and pg_temp.before('ops.seed_catalog(jsonb, text[])', 'pg_advisory_xact_lock(24001)', 'set normalizer_version = ''kev_attribution'''),
   'R12 seed_catalog takes the attribution lock after its row writes and before it marks records');
 select is((select count(*)::int from pg_proc
             where oid in (to_regprocedure('public.renormalize_cve_apply(bigint, integer, text, text, text, jsonb, jsonb, text)'),

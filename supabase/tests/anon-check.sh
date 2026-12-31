@@ -24,7 +24,8 @@ TABLES=(vendors products product_aliases cve_records cve_signals affected_entrie
         jobs ingest_state ingest_runs ingest_issues publish_log
         ops_status   # U1.8 (0009): the one-row ops snapshot; service_role select only
         kev_attributions   # 0024: the catalog's hand-reviewed KEV attribution rows
-        unverified_overrides)  # 0026: the catalog's hand-reviewed per-CVE unverified overrides
+        unverified_overrides  # 0026: the catalog's hand-reviewed per-CVE unverified overrides
+        multi_product_aliases)  # 0033: reviewed mappings to multiple products
 
 # The self-test job uses a kind the jobs CHECK allows (0001 has no 'selftest'),
 # marked by this dedup_key prefix. The worker claims publish_index once U3.7
@@ -199,6 +200,7 @@ run_anon() {
       ops_status) col=failed_jobs val=0 ;;
       kev_attributions) col=basis ;;
       unverified_overrides) col=reason ;;
+      multi_product_aliases) col=evidence ;;
     esac
     api PATCH "/rest/v1/$t?$pk=eq.-1" "{\"$col\":$val}" 'Prefer: return=minimal'
     denied "anon update $t" "$msg"
