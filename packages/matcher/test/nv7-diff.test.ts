@@ -12,6 +12,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { type CnaAffected, OPEN_HEAD_PARSER } from "../src/types.ts";
 import { compare, type DiffRecord, installedFor, prng, randomRecord, trainSkipRecord, type Violation } from "./nv7-diff.ts";
+import { MULTI_ALIAS_CASES, MULTI_ALIAS_PROBES } from "./multi-product-aliases-cases.ts";
 import { evaluate as e7 } from "./fixtures/nv7-matcher/evaluate.ts";
 import { normalizeEntry as n7 } from "./fixtures/nv7-matcher/normalize.ts";
 import { evaluate as e8 } from "../src/evaluate.ts";
@@ -643,6 +644,32 @@ test("(+) R2-1 hand-picked: bounds over 64 characters: no verdict is clearer tha
   }
   assert.equal(violations.length, 0, `R2-1: src/ is clearer than the snapshot in ${violations.length} pairs:\n${report(violations)}`);
   assert.ok(reached > 20, `only ${reached} pairs reach the cap`);
+});
+
+// Condition 4 (D-13, 2026-12-21): every value a multi_product_aliases row covers, under every default and filer. The
+// entry is put on each product its string names, so src/ must not read the value: every pair stays unverified, and
+// from the value's own rule.
+test("(+) multi-product alias values: every pair is unverified in src/ and the snapshot, from the value itself", () => {
+  const fortinet = JSON.parse(readFileSync(new URL("../../../catalog/vendors/fortinet.json", import.meta.url), "utf8")) as {
+    multi_product_aliases?: { cna_product: string }[];
+  };
+  const covered = [...new Set(MULTI_ALIAS_CASES.map((c) => c.cnaProduct))].sort();
+  assert.deepEqual((fortinet.multi_product_aliases ?? []).map((row) => row.cna_product).sort(), covered, "Fortinet differential coverage");
+  for (const c of MULTI_ALIAS_CASES) {
+    for (const d of [undefined, "unknown", "unaffected", "affected"]) {
+      for (const byVendor of [true, false]) {
+        const r = rec([{ vendor: "Fortinet", product: c.cnaProduct, ...(d ? { defaultStatus: d } : {}), versions: [{ version: c.version, status: "affected" }] }], byVendor);
+        const what = `${c.cveId}, default ${d ?? "none"}, ${byVendor ? "vendor" : "non-vendor"}`;
+        assert.deepEqual(compare(r, MULTI_ALIAS_PROBES).violations, [], what);
+        for (const version of MULTI_ALIAS_PROBES) {
+          const now = nv8Of(r, version);
+          assert.equal(nv7Of(r, version).status, "unverified", `${what}, snapshot, ${version}`);
+          assert.equal(now.status, "unverified", `${what}, ${version}`);
+          assert.equal(now.rule?.raw.version, c.version, `${what}, ${version}: ${now.reason}`);
+        }
+      }
+    }
+  }
 });
 
 // U2.16: the same check with a per-CVE override row on every entry. src/ adds the override rule; the snapshot reads the

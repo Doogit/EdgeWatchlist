@@ -2002,5 +2002,35 @@
    "evidence": "description 7.2 all for both; NVD not analysed; data 7.2.1-<=7.2.13 for both, no 7.2.0",
    "reviewed": "2026-12-17"
   }
+ ],
+ "multi_product_aliases": [
+  {
+   "cna_vendor": "Fortinet",
+   "cna_product": "Fortinet FortiOS, fortiADC",
+   "products": ["fortios", "fortios-6k7k", "fortiadc"],
+   "evidence": "panel 2026-12-21 & 2026-12-29: CVE-2018-13374 combined prose (>64 chars, unreadExact); FortiGate in description is FortiOS hardware; fortios-6k7k included per Condition 2",
+   "reviewed": "2026-12-29"
+  },
+  {
+   "cna_vendor": "Fortinet",
+   "cna_product": "Fortinet FortiOS, FortiProxy",
+   "products": ["fortios", "fortios-6k7k", "fortiproxy"],
+   "evidence": "panel 2026-12-21 & 2026-12-29: CVE-2018-13379 and CVE-2018-13382 combined prose/list (>64 chars, unreadExact); fortios-6k7k included per Condition 2",
+   "reviewed": "2026-12-29"
+  },
+  {
+   "cna_vendor": "Fortinet",
+   "cna_product": "Fortinet FortiOS and FortiProxy",
+   "products": ["fortios", "fortios-6k7k", "fortiproxy"],
+   "evidence": "panel 2026-12-21 & 2026-12-29: CVE-2018-13383 combined prose (>64 chars, unreadExact); fortios-6k7k included per Condition 2",
+   "reviewed": "2026-12-29"
+  },
+  {
+   "cna_vendor": "Fortinet",
+   "cna_product": "Fortinet FortiOS, FortiProxy, FortiSwitchManager",
+   "products": ["fortios", "fortios-6k7k", "fortiproxy", "fortiswitchmanager"],
+   "evidence": "panel 2026-12-21 & 2026-12-29: CVE-2022-40684 combined list (>64 chars, unreadExact); fortios-6k7k included per Condition 2",
+   "reviewed": "2026-12-29"
+  }
  ]
 }
