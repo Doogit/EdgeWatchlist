@@ -3,6 +3,7 @@
 // that fails becomes an invalid_record issue, never a silent drop. Only CNA
 // `affected` data decides anything (rule 6).
 
+import { MAX_VERSION, unreadExact } from "../../../packages/matcher/src/evaluate.ts";
 import { NA, namesOneVersion, normalizeEntry } from "../../../packages/matcher/src/normalize.ts";
 import { profileFor } from "../../../packages/matcher/src/profiles.ts";
 import { EXACT_ONLY_PARSER, OPEN_HEAD_PARSER, OVERRIDE_PARSER, PARTIAL_LIST_PARSER, SINGLE_POINT_PARSER, XR_MAINTENANCE_PARSER } from "../../../packages/matcher/src/types.ts";
@@ -89,6 +90,13 @@ export interface CatalogAttribution {
   productIds: number[]; // one entry per product, in this order
 }
 
+export interface CatalogMultiAlias {
+  vendorId: number;
+  cnaVendor: string;
+  cnaProduct: string;
+  productIds: number[];
+}
+
 export interface Catalog {
   vendors: CatalogVendor[];
   aliases: CatalogAlias[]; // source 'cna' only
@@ -105,6 +113,9 @@ export interface Catalog {
   // override-only entry when they have none (D-47, 2026-12-21). Absent means none (a hand-built test Catalog); catalogFromRows
   // always sets it (a catalog_kev result without "overrides" throws). catalog_kev()'s rev covers these rows too.
   overrides?: ReadonlyMap<string, CatalogOverride>;
+  // Multi-product aliases (0033, D-13/D-47 2026-12-21): one CNA product string mapped to >=2 catalog products
+  // of the same vendor, only while every CNA rule on the entry passes the conservative unreadability gate.
+  multiProductAliases?: CatalogMultiAlias[];
 }
 
 /** One unverified_overrides row as parse reads it. */
@@ -116,13 +127,15 @@ export interface CatalogOverride {
 // A CNA vendor that is one of the matcher's "no value" strings (NA) names no vendor; only the own-filer gate can
 // put its entry in scope.
 export const STALE_ATTRIBUTION = "attribution no longer matches CNA data";
+export const INERT_MULTI_ALIAS = "multi-product alias did not apply";
 
 /**
- * The KEV part of a Catalog from the catalog_kev() RPC (0024, 0026): the ids of stored records on KEV, every
- * attribution row and every override row. Throws on any other shape, so a bad read fails the run rather than drop
- * records from scope or an override from a record.
+ * The KEV part of a Catalog from the catalog_kev() RPC (0024, 0026, 0033): the ids of stored records on KEV,
+ * every attribution row, every override row, and every multi-product alias row. Throws on any other shape.
  */
-export function kevCatalogFrom(v: unknown): Pick<Catalog, "kevIds" | "kevAttributions" | "kevRev" | "overrides"> {
+export function kevCatalogFrom(
+  v: unknown,
+): Pick<Catalog, "kevIds" | "kevAttributions" | "kevRev" | "overrides" | "multiProductAliases"> {
   const bad = (what: string): never => {
     throw new Error(`catalog_kev returned ${what}`);
   };
@@ -159,10 +172,33 @@ export function kevCatalogFrom(v: unknown): Pick<Catalog, "kevIds" | "kevAttribu
     }
     overrides.set(r.cve_id, { vendorId: r.vendor_id, productIds: new Set(r.product_ids as number[]) });
   }
+  let multiProductAliases: CatalogMultiAlias[] = [];
+  if (v.multi_product_aliases !== undefined) {
+    if (!Array.isArray(v.multi_product_aliases)) return bad("a malformed multi_product_aliases list");
+    multiProductAliases = (v.multi_product_aliases as unknown[]).map((r: unknown): CatalogMultiAlias => {
+      if (
+        !isObject(r) ||
+        typeof r.vendor_id !== "number" ||
+        typeof r.cna_vendor !== "string" ||
+        typeof r.cna_product !== "string" ||
+        !Array.isArray(r.product_ids) ||
+        r.product_ids.length < 2 ||
+        !r.product_ids.every((p: unknown) => typeof p === "number")
+      ) {
+        return bad("a malformed multi_product_aliases row");
+      }
+      return {
+        vendorId: r.vendor_id,
+        cnaVendor: r.cna_vendor,
+        cnaProduct: r.cna_product,
+        productIds: r.product_ids,
+      };
+    });
+  }
   // Required (review r4 N2): ingest sends kev_rev only when it has one, and the database checks only a batch
   // that carries it, so a result without a rev would turn the ingest check off with no error.
   if (typeof v.rev !== "string") return bad("no rev, or a rev that is not text");
-  return { kevIds: new Set(v.kev_ids as string[]), kevAttributions, kevRev: v.rev, overrides };
+  return { kevIds: new Set(v.kev_ids as string[]), kevAttributions, kevRev: v.rev, overrides, multiProductAliases };
 }
 
 /** The rows ingest-cves, ingest-kev and the worker read for the catalog, as fetched. */
@@ -1194,8 +1230,56 @@ async function parseChecked(
       vendorId = cls.vendorId;
       const p = productRaw.trim().toLowerCase();
       const alias = catalog.aliases.find((al) => al.vendorId === cls.vendorId && al.productString.trim().toLowerCase() === p);
-      if (!alias) issues.push(issue("unmapped_product", item.cveId, vendorRaw, productRaw, ""));
-      else productId = alias.outOfScope ? null : alias.productId;
+      if (alias) {
+        productId = alias.outOfScope ? null : alias.productId;
+      } else {
+        const multi = (catalog.multiProductAliases ?? []).find(
+          (m) => m.vendorId === cls.vendorId && m.cnaProduct.trim().toLowerCase() === p,
+        );
+        if (multi) {
+          const ownM = catalog.vendors.find((cv) => cv.id === cls.vendorId)?.ownFilerOrgIds;
+          const filedByVendorM = ownM === undefined ? undefined : orgId !== null && ownM.some((o) => o.toLowerCase() === orgId.toLowerCase());
+          const partialM = multi.productIds.some((pid) => catalog.partialListProductIds.includes(pid));
+          const baseRow = await entryRow(normalize, a, "cna", cls.vendorId, null, filedByVendorM, partialM, false);
+          const prof = profileFor(vendorRaw);
+          // Condition 3 (conservative gate): every rule must be unspecified, unparsed, or an exact that
+          // BOTH exceeds MAX_VERSION (64) AND returns true from unreadExact(value, profileFor(vendor)),
+          // and not all rules may be unaffected (D-13/D-47).
+          const gateOk =
+            multi.productIds.length >= 2 &&
+            baseRow.rules.length > 0 &&
+            baseRow.rules.some((r) => r.status !== "unaffected") &&
+            baseRow.rules.every(
+              (r) =>
+                r.kind === "unspecified" ||
+                r.kind === "unparsed" ||
+                (r.kind === "exact" && r.value !== undefined && r.value.length > MAX_VERSION && unreadExact(r.value, prof)),
+            );
+          if (gateOk) {
+            const ovRow = multi.productIds.some(overridden)
+              ? await entryRow(normalize, a, "cna", cls.vendorId, null, filedByVendorM, partialM, true)
+              : baseRow;
+            const copies = multi.productIds.map((pid) => ({ ...(overridden(pid) ? ovRow : baseRow), product_id: pid }));
+            entries.push(...copies);
+            for (const r of copies[0].rules) {
+              if (r.kind !== "unparsed" || r.parser === OVERRIDE_PARSER) continue;
+              const value = [r.raw.version, r.raw.upper].filter((x) => x !== undefined).join(" .. ");
+              issues.push(issue("unparsed_version", item.cveId, vendorRaw, productRaw, value));
+            }
+            continue;
+          }
+          // Gate failed: row is inert; emit single unmapped entry and one INERT_MULTI_ALIAS issue.
+          issues.push(issue("unmapped_product", item.cveId, vendorRaw, productRaw, `${INERT_MULTI_ALIAS}: gate not met`));
+          for (const r of baseRow.rules) {
+            if (r.kind !== "unparsed" || r.parser === OVERRIDE_PARSER) continue;
+            const value = [r.raw.version, r.raw.upper].filter((x) => x !== undefined).join(" .. ");
+            issues.push(issue("unparsed_version", item.cveId, vendorRaw, productRaw, value));
+          }
+          entries.push(baseRow);
+          continue;
+        }
+        issues.push(issue("unmapped_product", item.cveId, vendorRaw, productRaw, ""));
+      }
     }
     const own = vendorId === null ? undefined : catalog.vendors.find((cv) => cv.id === vendorId)?.ownFilerOrgIds;
     const filedByVendor = own === undefined ? undefined : orgId !== null && own.some((o) => o.toLowerCase() === orgId.toLowerCase());

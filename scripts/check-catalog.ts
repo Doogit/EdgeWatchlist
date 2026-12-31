@@ -179,7 +179,28 @@ function checkShape(j: unknown, todayUtc: string): string[] {
   };
 
   if (!isObj(j)) return ["top level must be an object"];
-  unknownKeys(j, ["vendor", "products", "out_of_scope", "kev_attributions", "unverified_overrides"], "");
+  unknownKeys(j, ["vendor", "products", "out_of_scope", "kev_attributions", "unverified_overrides", "multi_product_aliases"], "");
+
+  // Optional (D-13/D-47/D-48 2026-12-21): one CNA product string mapped to >=2 catalog products of this vendor,
+  // only while every CNA rule on the entry passes the conservative unreadability gate. Absent is the same as empty.
+  if (j.multi_product_aliases !== undefined) {
+    if (!Array.isArray(j.multi_product_aliases)) out.push("multi_product_aliases: must be an array");
+    else
+      j.multi_product_aliases.forEach((r, i) => {
+        const rp = `multi_product_aliases[${i}]`;
+        if (!isObj(r)) {
+          out.push(`${rp}: must be an object`);
+          return;
+        }
+        unknownKeys(r, ["cna_vendor", "cna_product", "products", "evidence", "reviewed"], rp);
+        str(r, "cna_vendor", rp);
+        str(r, "cna_product", rp);
+        strArray(r, "products", rp, "nonempty");
+        if (Array.isArray(r.products) && r.products.length < 2) out.push(`${rp}.products: must list at least 2 products`);
+        str(r, "evidence", rp);
+        if (!isDate(r.reviewed)) out.push(`${rp}.reviewed: must be a YYYY-MM-DD date`);
+      });
+  }
 
   // Optional (U2.16, D-47 2026-12-16): CVEs whose CNA data leaves out versions the vendor's advisory calls affected.
   // Every clear verdict of the listed products' CNA entries for the CVE becomes unverified. Absent is the same as empty.
@@ -396,7 +417,7 @@ export function checkCatalog(files: CatalogFile[], today: string = new Date().to
       vendor,
       products: prods,
       out_of_scope: oos = [],
-    } = json as { vendor: { slug: string }; products: Obj[]; out_of_scope?: { vendor: string; product: string }[] };
+    } = json as { vendor: { slug: string }; products: Obj[]; out_of_scope?: { source: string; vendor: string; product: string }[] };
     if (basename(f.path) !== `${vendor.slug}.json`) add(`file name must be ${vendor.slug}.json`);
 
     const prevVendor = vendors.get(vendor.slug);
@@ -406,6 +427,8 @@ export function checkCatalog(files: CatalogFile[], today: string = new Date().to
     // Every alias and out-of-scope vendor string must be one the vendor file declares.
     const vendorStrings = (json as { vendor: { vendor_strings?: string[] } }).vendor.vendor_strings ?? [];
     const declared = new Set(vendorStrings.map(norm));
+    // Ingest classifies vendors before multi-product lookup. Declarations alone never reach catalogFromRows.
+    const ingestVendors = new Set([norm(vendor.slug)]);
     const notDeclared = (v: string) => !declared.has(norm(v));
     // An NA string here would let an alias or out_of_scope entry seed it, and the vendor would then claim every
     // "n/a" record from any assigner (D-13, 2026-12-14: only a kev_attributions row may place such an entry).
@@ -421,7 +444,8 @@ export function checkCatalog(files: CatalogFile[], today: string = new Date().to
         add(`products[${i}].slug: duplicate product slug "${slug}" (already ${where})`);
       } else products.set(slug, f.path);
 
-      (p.aliases as { vendor: string; product: string }[]).forEach((a, n) => {
+      (p.aliases as { source: string; vendor: string; product: string }[]).forEach((a, n) => {
+        if (a.source === "cna") ingestVendors.add(norm(a.vendor));
         if (notDeclared(a.vendor)) add(`products[${i}].aliases[${n}]: vendor "${a.vendor}" is not in vendor.vendor_strings`);
         if (NO_VENDOR.has(a.vendor.trim().toLowerCase()))
           add(`products[${i}].aliases[${n}]: vendor "${a.vendor}" names no vendor; use the vendor's real vendor string, or a kev_attributions row`);
@@ -440,6 +464,7 @@ export function checkCatalog(files: CatalogFile[], today: string = new Date().to
 
     // An out-of-scope string shares the alias key space: it must not repeat an alias or another entry.
     oos.forEach((e, n) => {
+      if (e.source === "cna") ingestVendors.add(norm(e.vendor));
       if (notDeclared(e.vendor)) add(`out_of_scope[${n}]: vendor "${e.vendor}" is not in vendor.vendor_strings`);
       // A gate record whose CNA product is "n/a" would map out of scope with no issue (D-13 needs unmapped_product).
       if (NO_VENDOR.has(e.product.trim().toLowerCase()))
@@ -470,6 +495,33 @@ export function checkCatalog(files: CatalogFile[], today: string = new Date().to
       else add(`${rp}: ${r.cve_id} is already attributed ${prevC === f.path ? "earlier in this file" : `in ${basename(prevC)}`}`);
       if (aliasProducts.has(norm(r.cna_product)))
         add(`${rp}.cna_product: "${r.cna_product}" is an alias product string of this vendor; the alias already maps it`);
+    });
+
+    // multi_product_aliases: products of this file only (>=2, distinct), declared non-NA vendor, non-NA product,
+    // no duplicate cna_product, and no collision with plain or out_of_scope aliases (Condition 8).
+    const oosProducts = new Set(oos.map((e) => norm(e.product)));
+    const multiSeen = new Set<string>();
+    const multis = ((json as Obj).multi_product_aliases ?? []) as {
+      cna_vendor: string;
+      cna_product: string;
+      products: string[];
+    }[];
+    multis.forEach((r, k) => {
+      const rp = `multi_product_aliases[${k}]`;
+      if (notDeclared(r.cna_vendor)) add(`${rp}.cna_vendor: vendor "${r.cna_vendor}" is not in vendor.vendor_strings`);
+      else if (!ingestVendors.has(norm(r.cna_vendor)))
+        add(`${rp}.cna_vendor: "${r.cna_vendor}" must match the vendor slug or an existing CNA alias vendor`);
+      if (NO_VENDOR.has(r.cna_vendor.trim().toLowerCase())) add(`${rp}.cna_vendor: vendor "${r.cna_vendor}" names no vendor`);
+      if (NO_VENDOR.has(r.cna_product.trim().toLowerCase())) add(`${rp}.cna_product: product "${r.cna_product}" names no product`);
+      const mk = norm(r.cna_product);
+      if (multiSeen.has(mk)) add(`${rp}.cna_product: duplicate multi_product_aliases product "${r.cna_product}"`);
+      else multiSeen.add(mk);
+      if (aliasProducts.has(mk)) add(`${rp}.cna_product: "${r.cna_product}" collides with a plain alias of this vendor`);
+      if (oosProducts.has(mk)) add(`${rp}.cna_product: "${r.cna_product}" collides with an out_of_scope alias of this vendor`);
+      r.products.forEach((s, m) => {
+        if (!slugs.has(s)) add(`${rp}.products[${m}]: no active product "${s}" in this vendor file`);
+        if (r.products.indexOf(s) < m) add(`${rp}.products[${m}]: "${s}" is listed twice`);
+      });
     });
 
     // unverified_overrides: products of this file only, each once, each CVE in one row of one file (U2.16).

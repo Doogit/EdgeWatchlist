@@ -18,6 +18,7 @@ Rank, vendor and product (the most common spelling), CVEs (distinct), first seen
 1. Read from the top: the strings that cover the most CVEs matter most.
 2. For each one that is a product in the catalog, add an alias to the product in `catalog/vendors/*.json` (aliases are edited by hand, D-48), then seed and let `alias-reconcile` resolve the issues.
 3. Strings for products outside the catalog stay unmapped; they are not an error.
+4. An issue whose `raw_value` starts "multi-product alias did not apply" has a `multi_product_aliases` row already, but the record's version rules did not pass the row's gate (see `catalog/README.md`), so the row did not bind it (D-47). The lint refuses a plain alias for that string. Leave the issue open, or take the record to a panel.
 
 The report reads only. It changes no data and needs no migration.
 
